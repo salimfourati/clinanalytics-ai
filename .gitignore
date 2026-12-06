@@ -1,0 +1,39 @@
+## Cela empêchera notamment de publier sur GitHub 
+## vos clés API, vos environnements virtuels et les fichiers volumineux du dataset.
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Raw and processed datasets
+data/raw/
+data/processed/
+*.zip
+
+# Jupyter notebooks
+.ipynb_checkpoints/
+
+# Frontend
+node_modules/
+dist/
+.vite/
+
+# Logs
+*.log
+logs/
+
+# IDE
+.vscode/
+.idea/
+
+# Operating system
+.DS_Store
+Thumbs.db
