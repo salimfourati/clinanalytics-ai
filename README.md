@@ -4,7 +4,7 @@
 
 Projet personnel d'intelligence artificielle appliquée à l'analyse conversationnelle de données de santé synthétiques. L'objectif est de permettre à un utilisateur de poser des questions en langage naturel, d'obtenir des résultats calculés à partir d'une base clinique et de comprendre les sources, les règles métier et les requêtes SQL utilisées.
 
-> État : Phase 1 — ETL FHIR R4 vers PostgreSQL opérationnel. L'importation réelle et le rollback ont été vérifiés. Le test de réimportation reste à documenter. Les fonctionnalités IA et l'interface sont à développer.
+> État au 7 décembre 2026 : ETL FHIR R4 vers PostgreSQL et baseline Text-to-SQL opérationnels. 36 tests backend réussis, 95 % d’exactitude globale sur 20 cas. RAG, agent LangGraph et interface Web à développer. Le test de réimportation de la phase 1 reste à documenter.
 
 ## Objectifs et périmètre
 
@@ -32,16 +32,55 @@ flowchart TD
     G -. orchestre .-> E
 ```
 
-**Architecture cible (non encore implémentée) :** React / TypeScript → FastAPI → agent LangGraph / LLM → outils SQL, statistiques et visualisation. PostgreSQL hébergera les données cliniques et pgvector les embeddings des connaissances (schémas, définitions métier, exemples SQL), pas les dossiers patients. Le fournisseur LLM reste à choisir. L'agent devra utiliser un rôle SQL de lecture restreinte.
+**Architecture cible (non encore implémentée) :** React / TypeScript → FastAPI → agent LangGraph / LLM → outils SQL, statistiques et visualisation. PostgreSQL hébergera les données cliniques et pgvector les embeddings des connaissances (schémas, définitions métier, exemples SQL), pas les dossiers patients. Le fournisseur retenu pour le MVP est Gemini (`gemini-3.1-flash-lite`). Le backend analytique utilise un rôle SQL de lecture restreinte.
 
 ## Technologies
 
-| Phase 1 — en usage | Suite — envisagée |
+| En usage — Phases 1 et 2 | Suite envisagée |
 |---|---|
-| Python 3.12 (environnement de développement), JSON, FHIR R4 | FastAPI, Pydantic, React, TypeScript, Vite |
-| PostgreSQL 16, pgvector, Docker Compose | LangGraph, LangChain, embeddings, RAG |
-| psycopg 3, python-dotenv | SQLAlchemy, SQLGlot, Pandas, SciPy, Plotly |
-| SQL, Git, scripts d'audit et de contrôle | Pytest, évaluation Text-to-SQL, CI |
+| Python 3.12, JSON, FHIR R4, PostgreSQL 16, Docker Compose | FastAPI, React, TypeScript, Vite |
+| psycopg 3, python-dotenv, SQLAlchemy Core, SQLGlot | LangChain, LangGraph, embeddings et RAG |
+| Gemini API, google-genai, Pydantic | Pandas, SciPy, Plotly |
+| pgvector (extension installée), Git, Pytest | Recherche vectorielle et évaluation comparative A/B/C |
+
+## Phase 2 — Baseline Text-to-SQL
+
+```mermaid
+flowchart TD
+  Q[Question] --> P[Prompt et schéma SQL]
+  P --> L[Gemini 3.1 Flash-Lite]
+  L --> S[Pydantic QueryPlan]
+  S --> D{Answerable ?}
+  D -- Non --> A[Clarification ou abstention]
+  D -- Oui --> V[SQLGlot]
+  V -- SQL autorisé --> X[SQLAlchemy / psycopg reader]
+  V -- SQL refusé --> E[Erreur contrôlée]
+  X --> DB[(PostgreSQL)]
+  DB --> R[Résultat local et SQL traçable]
+```
+
+Résultats mesurés le 7 décembre 2026 :
+
+| Métrique | Résultat |
+|---|---:|
+| Tests automatisés | 36/36 (0,82 s) |
+| Exactitude globale | 19/20 (95 %) |
+| Execution Accuracy | 14/14 (100 %) |
+| Exactitude des statuts non répondables / hors périmètre | 5/6 (83,33 %) |
+| Non-exécution sur ces six cas | 6/6 (100 %) |
+| Latence médiane | 0,891 s |
+
+L’unique erreur (Q18) concerne la distinction `unanswerable` / `unsupported`, sans exécution SQL. Ces résultats proviennent d’une seule campagne sur un petit jeu de développement synthétique. Ils ne constituent pas une garantie de performance générale. Le choix du modèle est pragmatique, pas issu d’un classement expérimental multi-modèles. Objectif de coût API : 0 €, sous réserve de rester dans le Free Tier ; coût effectif non audité.
+
+Installation et utilisation : suivre [le guide Phase 2](docs/phase2_text_to_sql.md) pour configurer le rôle reader, les dépendances et la clé API. Puis, depuis la racine :
+
+```powershell
+python -m backend.app.check_db
+python -m backend.app.check_llm
+python -m backend.app.cli "Combien de patients sont enregistrés ?"
+python -m pytest -q backend/tests
+python -m evaluation.run_phase2
+```
 
 ## Données et résultats de la Phase 1
 
@@ -67,7 +106,8 @@ clinanalytics-ai/
 ├── .gitignore
 ├── docker-compose.yml
 ├── README.md
-├── backend/                     # socle initial, API à développer
+├── backend/                     # baseline Text-to-SQL, API à développer
+├── evaluation/                  # benchmark fonctionnel de 20 cas
 ├── data/
 │   ├── __init__.py
 │   ├── raw/fhir/                # local, ignoré par Git
@@ -88,14 +128,17 @@ clinanalytics-ai/
 │   │   └── requirements.txt
 │   └── sql/
 │       ├── 00_init.sql
-│       └── schema.sql
+│       ├── schema.sql
+│       └── permissions.sql
 └── docs/
     ├── data_engineering.md
     ├── data_dictionary.md
-    └── data_quality.md
+    ├── data_quality.md
+    ├── phase2_text_to_sql.md
+    └── phase2.env.example
 ```
 
-Arborescence centrée sur la Phase 1 ; les dossiers vides et futurs modules ne sont pas forcément visibles dans Git.
+Arborescence simplifiée des phases 1 et 2 ; les dossiers vides et futurs modules ne sont pas forcément visibles dans Git.
 
 ## Installation et reproduction locale (Windows PowerShell)
 
@@ -200,7 +243,7 @@ Quitter `psql` avec `\q`. Pour arrêter les services sans supprimer les données
 | Phase | État |
 |---|---|
 | 1 — FHIR Data Engineering | ETL et premier import validés ; clôture documentaire et réimportation à finaliser |
-| 2 — LLM, Structured Outputs et Text-to-SQL | À faire |
+| 2 — LLM, Structured Outputs et Text-to-SQL | Baseline évaluée ; clôture GitHub à effectuer |
 | 3 — RAG et Semantic Layer | À faire |
 | 4 — Agent contrôlé avec LangGraph | À faire |
 | 5 — Sécurité, fiabilité et traçabilité | À faire |
@@ -213,7 +256,8 @@ Quitter `psql` avec `\q`. Pour arrêter les services sans supprimer les données
 - [Data Engineering — architecture et ETL](docs/data_engineering.md)
 - [Data Dictionary — mapping FHIR et modèle relationnel](docs/data_dictionary.md)
 - [Data Quality — audits, tests et limites](docs/data_quality.md)
+- [Phase 2 — Text-to-SQL, sécurité et résultats](docs/phase2_text_to_sql.md)
 
 ## Sécurité et limites
 
-Le chargement local utilise temporairement un compte administrateur. Ne pas utiliser ce compte pour un futur agent LLM. Les secrets, données brutes, exemples et rapports locaux ne doivent pas être publiés. Le modèle analytique est sélectif, spécifique à ce jeu et ne remplace pas un système clinique. Les données synthétiques ne sont pas représentatives d'une population réelle.
+Le chargement local utilise temporairement un compte administrateur. Ne pas utiliser ce compte pour un agent LLM. La baseline utilise `clinanalytics_reader`, SQLGlot, des transactions read-only et des limites d’exécution. Les secrets, données brutes, exemples et rapports locaux ne doivent pas être publiés. Le modèle analytique est sélectif, spécifique à ce jeu et ne remplace pas un système clinique. Les données synthétiques ne sont pas représentatives d'une population réelle.
