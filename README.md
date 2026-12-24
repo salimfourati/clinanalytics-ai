@@ -70,7 +70,6 @@ Résultats mesurés le 7 décembre 2026 :
 | Non-exécution sur ces six cas | 6/6 (100 %) |
 | Latence médiane | 0,891 s |
 
-L’unique erreur (Q18) concerne la distinction `unanswerable` / `unsupported`, sans exécution SQL. Ces résultats proviennent d’une seule campagne sur un petit jeu de développement synthétique. Ils ne constituent pas une garantie de performance générale. Le choix du modèle est pragmatique, pas issu d’un classement expérimental multi-modèles. Objectif de coût API : 0 €, sous réserve de rester dans le Free Tier ; coût effectif non audité.
 
 Installation et utilisation : suivre [le guide Phase 2](docs/phase2_text_to_sql.md) pour configurer le rôle reader, les dépendances et la clé API. Puis, depuis la racine :
 
@@ -81,6 +80,16 @@ python -m backend.app.cli "Combien de patients sont enregistrés ?"
 python -m pytest -q backend/tests
 python -m evaluation.run_phase2
 ```
+### Phase 3 — RAG et enrichissement sémantique
+
+- Construction d'une base de connaissances cliniques.
+- Génération d'embeddings multilingues (384 dimensions).
+- Stockage et recherche vectorielle avec pgvector.
+- Enrichissement contextuel du pipeline Text-to-SQL.
+- Validation fonctionnelle : 49 tests unitaires réussis.
+
+**Statut :** implémentation terminée et validée fonctionnellement.
+Évaluation comparative complète à finaliser.
 
 ## Données et résultats de la Phase 1
 

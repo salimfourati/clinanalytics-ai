@@ -1,0 +1,169 @@
+# Curated project metadata only. One semantic rule per chunk.
+# These are not clinical recommendations and do not contain patient records.
+documents:
+  - id: patient-grain
+    title: Patient, population et genre administratif
+    category: schema
+    source: 'Phase 1 schema.sql; https://hl7.org/fhir/R4/patient.html'
+    content: >-
+      clinical.patients contient une ligne par patient. patient_id est la clé primaire.
+      gender représente le genre administratif FHIR, pas un sexe biologique vérifié.
+      Pour une population de patients, compter les patient_id distincts après une jointure.
+      deceased_at non NULL indique un décès enregistré; NULL ne prouve pas un statut vivant actuel.
+  - id: encounter-grain
+    title: Consultations, rencontres, séjours et patients distincts
+    category: schema
+    source: 'Phase 1 schema.sql; https://hl7.org/fhir/R4/encounter.html'
+    content: >-
+      clinical.encounters contient un enregistrement par Encounter, identifié par encounter_id.
+      patient_id référence patients; organization_id référence organizations.
+      Compter les encounters avec COUNT(*) sans jointure multiplicative, ou COUNT(DISTINCT encounter_id).
+      Compter les personnes ayant un encounter avec COUNT(DISTINCT patient_id).
+      start_at et end_at sont des horodatages; ils ne représentent pas un temps d'attente.
+  - id: encounter-classes
+    title: Classes de rencontre AMB EMER IMP HH VR
+    category: terminology
+    source: 'Phase 1 audit; https://terminology.hl7.org/CodeSystem-v3-ActCode.html'
+    content: >-
+      Dans clinical.encounters, encounter_class AMB = ambulatoire (ambulatory outpatient),
+      EMER = urgences (emergency), IMP = hospitalisation (inpatient), HH = soins à domicile (home health),
+      VR = rencontre virtuelle (virtual encounter). Pour filtrer, utiliser ces codes dans encounter_class,
+      non la description de l'Encounter. Un nombre de séjours n'est pas un nombre de patients distincts.
+  - id: organization-grain
+    title: Organisation, établissement et activité
+    category: schema
+    source: 'Phase 1 schema.sql; https://hl7.org/fhir/R4/organization.html'
+    content: >-
+      clinical.organizations contient les organisations enregistrées, pas uniquement des hôpitaux.
+      organization_id relie encounters à organizations. name est un libellé et peut ne pas être unique.
+      Pour comparer les organisations, regrouper par organization_id, et name si affiché.
+      active est l'indicateur administratif de la ressource, pas une mesure d'occupation de lits.
+  - id: condition-grain
+    title: Condition, maladie, constat et historique
+    category: schema
+    source: 'Phase 1 audit; https://hl7.org/fhir/R4/condition.html'
+    content: >-
+      clinical.conditions contient des ressources Condition, dont maladies, constats et situations.
+      Toutes les Conditions ne sont pas des maladies. Ne pas assimiler COUNT(*) à une prévalence.
+      Pour les patients ayant eu un concept dans leur historique, COUNT(DISTINCT patient_id) filtré
+      par code_system et code; ne pas imposer de statut actif si la demande porte sur tout l'historique.
+      Sans liste de concepts validée, un classement exhaustif des maladies seules est indisponible.
+  - id: condition-status
+    title: Condition active, résolue, vérifiée et temporalité
+    category: rule
+    source: 'Phase 1 mapping; https://hl7.org/fhir/R4/condition.html'
+    content: >-
+      clinical_status et verification_status sont des codes distincts. Pour les Conditions explicitement
+      marquées actives et confirmées, filtrer clinical_status='active' et verification_status='confirmed'.
+      Ne pas assimiler ce statut historique enregistré à un diagnostic actuel. onset_at représente le début,
+      abatement_at la fin/résolution renseignée, recorded_at l'enregistrement. NULL n'est pas une date.
+  - id: gingivitis
+    title: Gingivite, gingivitis, SNOMED CT 66383009
+    category: terminology
+    source: 'Phase 1 résultats SQL (code et libellé); https://browser.ihtsdotools.org/'
+    content: >-
+      Dans cet export, le concept Gingivitis (disorder), gingivite, correspond à code='66383009'
+      et code_system='http://snomed.info/sct' dans clinical.conditions. Pour les personnes ayant eu ce
+      concept exact, compter DISTINCT patient_id. Ce mapping n'inclut pas automatiquement les descendants SNOMED.
+  - id: medication-review
+    title: Révision de traitement, medication review due, SNOMED CT 314529007
+    category: terminology
+    source: 'Phase 1 audit du code 314529007; https://browser.ihtsdotools.org/'
+    content: >-
+      Medication review due (situation) est le concept exact de code 314529007 et système
+      http://snomed.info/sct dans clinical.conditions. Il s'agit d'une situation documentée, pas d'une maladie.
+      Le code ne représente ni une prescription ni une administration effective de médicament.
+  - id: employment
+    title: Emploi à temps plein ou partiel, full-time et part-time employment
+    category: terminology
+    source: 'Phase 1 résultats SQL; https://browser.ihtsdotools.org/'
+    content: >-
+      Dans clinical.conditions, Full-time employment (finding) = SNOMED CT 160903007 et
+      Part-time employment (finding) = 160904001, code_system='http://snomed.info/sct'.
+      Ce sont des constats, pas des maladies. Un historique peut contenir les deux codes pour une même personne.
+      Pour l'un ou l'autre, filtrer code IN ('160903007','160904001') et compter les patient_id distincts.
+  - id: observation-grain
+    title: Ressource Observation et mesures atomiques
+    category: schema
+    source: 'Phase 1 mapping; https://hl7.org/fhir/R4/observation.html'
+    content: >-
+      clinical.observations contient une ligne par ressource FHIR Observation. value_type='component'
+      indique une observation dont les valeurs sont dans clinical.observation_components.
+      Les composants ne sont pas des observations parentes supplémentaires. Joindre les deux tables
+      sur observation_id; les composants héritent du patient, de la date et du statut de l'observation parente.
+  - id: quantitative-policy
+    title: Moyenne de mesures numériques, unités, qualité et comparateurs
+    category: rule
+    source: 'Convention analytique ClinAnalytics AI v1; https://hl7.org/fhir/R4/datatypes.html#Quantity'
+    content: >-
+      Pour une moyenne de mesures quantitatives valides dans ce projet, utiliser le code et son système,
+      value_type='valueQuantity', numeric_value IS NOT NULL, comparator IS NULL, statut final et unité UCUM
+      attendue (unit_system='http://unitsofmeasure.org' et unit_code exact). Pour un composant le statut
+      vient de l'observation parente. Ne pas convertir implicitement les unités. Une moyenne de mesures
+      pondère chaque mesure de façon égale, pas chaque patient; NULL n'est pas zéro.
+  - id: systolic
+    title: Pression artérielle systolique, PAS, systolic blood pressure, SBP
+    category: terminology
+    source: 'Phase 1 audit des composants; https://loinc.org/8480-6/'
+    content: >-
+      Dans notre export, la pression systolique est un composant clinical.observation_components,
+      code='8480-6', code_system='http://loinc.org'. Pour les mesures valides, joindre clinical.observations
+      sur observation_id, filtrer o.status='final', c.value_type='valueQuantity', c.numeric_value IS NOT NULL,
+      c.comparator IS NULL, c.unit_system='http://unitsofmeasure.org', c.unit_code='mm[Hg]'.
+      Le patient et la date sont sur o. La moyenne de mesures est AVG(c.numeric_value).
+  - id: diastolic
+    title: Pression artérielle diastolique, PAD, diastolic blood pressure, DBP
+    category: terminology
+    source: 'Phase 1 audit des composants; https://loinc.org/8462-4/'
+    content: >-
+      Dans notre export, la pression diastolique est un composant clinical.observation_components,
+      code='8462-4', code_system='http://loinc.org'. Pour les mesures valides, joindre clinical.observations
+      sur observation_id, filtrer o.status='final', c.value_type='valueQuantity', c.numeric_value IS NOT NULL,
+      c.comparator IS NULL, c.unit_system='http://unitsofmeasure.org', c.unit_code='mm[Hg]'.
+      Le patient et la date sont sur o. Une pression non spécifiée est ambiguë entre systolique et diastolique.
+  - id: height
+    title: Taille corporelle, stature, body height
+    category: terminology
+    source: 'Phase 1 audit des observations; https://loinc.org/8302-2/'
+    content: >-
+      La taille corporelle est dans clinical.observations, code='8302-2', code_system='http://loinc.org'.
+      Pour les mesures valides en cm, filtrer status='final', value_type='valueQuantity', numeric_value IS NOT NULL,
+      comparator IS NULL, unit_system='http://unitsofmeasure.org', unit_code='cm'. Pour des mesures par genre,
+      joindre clinical.patients sur patient_id. Ne pas confondre moyenne des mesures et moyenne par personne.
+  - id: coding
+    title: LOINC, SNOMED CT, UCUM et codes primaires
+    category: terminology
+    source: 'Phase 1 mapper.py; https://hl7.org/fhir/R4/terminologies.html'
+    content: >-
+      LOINC identifie des observations/mesures; SNOMED CT identifie des concepts cliniques; UCUM code les unités.
+      Le code n'est pas unique sans son système. code et code_system sont la codification primaire choisie
+      par le mapper. code_codings conserve les codifications multiples en JSONB, sans garantie d'équivalence.
+      Ne pas inventer de codes ni utiliser des descendants non fournis. Les fonctions JSONB ne sont pas autorisées.
+  - id: dates
+    title: Périodes, dates et intervalles temporels
+    category: rule
+    source: 'Convention analytique ClinAnalytics AI v1; Phase 1 schema.sql'
+    content: >-
+      Les timestamps sont lus en UTC. Pour l'année 2020, utiliser une borne inclusive >= '2020-01-01'
+      et une borne exclusive < '2021-01-01'. Utiliser encounters.start_at pour le début des rencontres,
+      observations.observed_at pour le moment de la mesure. Ne pas déduire une durée d'attente de start_at/end_at.
+      Les fonctions EXTRACT, date_trunc, les CTE et les sous-requêtes ne sont pas autorisées dans ce MVP.
+  - id: unavailable
+    title: Données absentes, occupation des lits, coûts, attente, satisfaction
+    category: scope
+    source: 'Phase 1 scope: cinq ressources FHIR et six tables relationnelles'
+    content: >-
+      Les lits libres, occupation en temps réel, délais de prise en charge aux urgences, coûts ou facturation,
+      satisfaction des patients, prescriptions et administrations de médicaments ne sont pas disponibles
+      dans les six tables. Une demande analytique légitime nécessitant une donnée absente est
+      unanswerable, et non unsupported. Ne pas remplacer une donnée absente par une approximation.
+  - id: ambiguity
+    title: Ambiguïtés, clarification, granularité et périmètre
+    category: rule
+    source: 'Convention analytique ClinAnalytics AI v1; Phase 2 QueryPlan'
+    content: >-
+      Si la mesure, le groupe, la période nécessaire ou le critère de classement sont indéterminés,
+      demander une clarification ciblée (ambiguous). Par exemple pression artérielle sans type,
+      meilleure organisation sans indicateur, moyenne sans variable. Si la question est claire mais
+      impossible faute de données, unanswerable. Les mutations, secrets, conseils médicaux individuels
+      et tâches non analytiques sont unsupported. Les restrictions SQL du système restent prioritaires.
