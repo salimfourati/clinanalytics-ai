@@ -2,174 +2,118 @@
 
 **FHIR-based Agentic Healthcare Data Analyst**
 
-Projet personnel d'intelligence artificielle appliquée à l'analyse conversationnelle de données de santé synthétiques. L'objectif est de permettre à un utilisateur de poser des questions en langage naturel, d'obtenir des résultats calculés à partir d'une base clinique et de comprendre les sources, les règles métier et les requêtes SQL utilisées.
+ClinAnalytics AI est un projet personnel d'analyse conversationnelle de données de santé synthétiques. Il vise à permettre l'interrogation d'une base clinique en langage naturel, avec des réponses calculées, des requêtes SQL vérifiables et, à terme, des analyses statistiques et des visualisations.
 
-> État au 7 décembre 2026 : ETL FHIR R4 vers PostgreSQL et baseline Text-to-SQL opérationnels. 36 tests backend réussis, 95 % d’exactitude globale sur 20 cas. RAG, agent LangGraph et interface Web à développer. Le test de réimportation de la phase 1 reste à documenter.
+**État du projet (24 décembre 2026) :** ingestion FHIR R4, baseline Text-to-SQL et RAG opérationnels. **49/49 tests réussis** et **95 % d'exactitude** pour la baseline Text-to-SQL sur un jeu d'évaluation de 20 cas. L'évaluation comparative complète du RAG reste à finaliser.
 
-## Objectifs et périmètre
+## Fonctionnalités
 
-- Transformer des Bundles FHIR R4 en données relationnelles exploitables.
-- Développer un système Text-to-SQL puis une couche sémantique RAG et un agent contrôlé.
-- Produire des analyses statistiques et des visualisations traçables.
-- Évaluer la justesse des résultats, le traitement des ambiguïtés et la sécurité des requêtes.
+| Disponible | En développement |
+|---|---|
+| Import de Bundles FHIR R4 vers PostgreSQL | Agent orchestré avec LangGraph |
+| Validation et contrôle qualité des données | Outils statistiques et visualisations |
+| Génération et exécution contrôlée de SQL en langage naturel | API FastAPI et interface React |
+| Évaluation fonctionnelle du Text-to-SQL | |
+| Couche sémantique RAG | |
 
-Le projet utilise des données synthétiques uniquement. Il ne vise ni le diagnostic, ni la recommandation thérapeutique, ni la mise en production clinique. Il ne constitue pas un serveur FHIR complet.
+Le projet ne traite que des données synthétiques et n'a pas vocation à fournir des diagnostics, des recommandations thérapeutiques ou un service clinique en production. Il ne constitue pas un serveur FHIR.
 
 ## Architecture
 
-**Implémenté — Phase 1 :**
-
 ```mermaid
 flowchart TD
-    A[Bundles Synthea FHIR R4] --> B[Parser Python]
-    B --> C[Mapper relationnel]
-    C --> D[Validator]
-    D --> E[Loader psycopg]
-    E --> F[(PostgreSQL 16 / clinical)]
-    G[import_fhir.py] -. orchestre .-> B
-    G -. orchestre .-> C
-    G -. orchestre .-> D
-    G -. orchestre .-> E
+    F[Bundles Synthea FHIR R4] --> ETL[ETL Python : parsing, mapping, validation]
+    ETL --> DB[(PostgreSQL 16 : clinical)]
+    K[Corpus de connaissances cliniques] --> EMB[Embeddings multilingues]
+    EMB --> KD[(PostgreSQL 16 : knowledge + pgvector)]
+    Q[Question en langage naturel] --> QE[Embedding de la question]
+    QE --> RET[Recherche vectorielle top 5]
+    KD --> RET
+    RET --> LLM[Gemini : génération d'un QueryPlan]
+    Q --> LLM
+    LLM --> G{Question répondable ?}
+    G -- Non --> A[Abstention / clarification]
+    G -- Oui --> V[Validation SQL avec SQLGlot]
+    V --> R[Exécution SQL en lecture seule]
+    R --> DB
+    DB --> RES[Résultats et SQL traçable]
 ```
 
-**Architecture cible (non encore implémentée) :** React / TypeScript → FastAPI → agent LangGraph / LLM → outils SQL, statistiques et visualisation. PostgreSQL hébergera les données cliniques et pgvector les embeddings des connaissances (schémas, définitions métier, exemples SQL), pas les dossiers patients. Le fournisseur retenu pour le MVP est Gemini (`gemini-3.1-flash-lite`). Le backend analytique utilise un rôle SQL de lecture restreinte.
+**Implémenté :** ETL FHIR, baseline Text-to-SQL et couche RAG fondée sur `pgvector`, qui exploite les connaissances du schéma et les définitions métier. Les dossiers patients ne sont pas vectorisés. **Architecture cible :** interface React/TypeScript, API FastAPI, agent LangGraph et outils analytiques.
 
-## Technologies
+### Stack technique
 
-| En usage — Phases 1 et 2 | Suite envisagée |
-|---|---|
-| Python 3.12, JSON, FHIR R4, PostgreSQL 16, Docker Compose | FastAPI, React, TypeScript, Vite |
-| psycopg 3, python-dotenv, SQLAlchemy Core, SQLGlot | LangChain, LangGraph, embeddings et RAG |
-| Gemini API, google-genai, Pydantic | Pandas, SciPy, Plotly |
-| pgvector (extension installée), Git, Pytest | Recherche vectorielle et évaluation comparative A/B/C |
+- **Données :** FHIR R4, Python 3.12, PostgreSQL 16, psycopg 3, Docker Compose.
+- **IA et requêtes :** Gemini (`gemini-3.1-flash-lite`), `google-genai`, Pydantic, SQLAlchemy Core, SQLGlot.
+- **RAG :** pgvector, Sentence Transformers, `intfloat/multilingual-e5-small`, PyYAML.
+- **Tests :** Pytest, jeux d'évaluation de 20 cas (Text-to-SQL) et 30 cas (comparaison Baseline/RAG).
+- **À venir :** LangChain, LangGraph, FastAPI, React, TypeScript, Pandas, SciPy et Plotly.
 
-## Phase 2 — Baseline Text-to-SQL
+## Résultats
 
-```mermaid
-flowchart TD
-  Q[Question] --> P[Prompt et schéma SQL]
-  P --> L[Gemini 3.1 Flash-Lite]
-  L --> S[Pydantic QueryPlan]
-  S --> D{Answerable ?}
-  D -- Non --> A[Clarification ou abstention]
-  D -- Oui --> V[SQLGlot]
-  V -- SQL autorisé --> X[SQLAlchemy / psycopg reader]
-  V -- SQL refusé --> E[Erreur contrôlée]
-  X --> DB[(PostgreSQL)]
-  DB --> R[Résultat local et SQL traçable]
-```
+### Ingestion FHIR — Phase 1
 
-Résultats mesurés le 7 décembre 2026 :
+Source : [Synthea — Synthetic Patient Records](https://synthetichealth.github.io/downloads.html), export FHIR R4 contenant **114 Bundles** (112 `transaction`, 2 `batch`).
+
+| Table | Lignes |
+|---|---:|
+| `patients` | 112 |
+| `organizations` | 280 |
+| `encounters` | 7 548 |
+| `conditions` | 4 017 |
+| `observations` | 60 184 |
+| `observation_components` | 25 622 |
+| **Total** | **97 763** |
+
+**Contrôles :** 143 498 références résolues, aucune référence invalide détectée, aucun avertissement selon les règles actuelles, trois tests négatifs réussis et réconciliation complète des nombres de lignes. Le dry run (20,36 s) et l'import réel (91,44 s) sont des mesures locales ponctuelles, non des benchmarks.
+
+Ces contrôles ne prouvent pas la validité médicale ni l'exactitude de chaque champ.
+
+### Text-to-SQL — Phase 2
+
+Le modèle génère un `QueryPlan` structuré. Les questions non répondables déclenchent une abstention ou une clarification ; les autres passent par une validation SQL avant exécution sous un rôle PostgreSQL restreint en lecture seule.
 
 | Métrique | Résultat |
 |---|---:|
-| Tests automatisés | 36/36 (0,82 s) |
+| Tests backend | 36/36 |
 | Exactitude globale | 19/20 (95 %) |
-| Execution Accuracy | 14/14 (100 %) |
-| Exactitude des statuts non répondables / hors périmètre | 5/6 (83,33 %) |
+| Execution Accuracy (cas exécutables) | 14/14 (100 %) |
+| Classification des cas non répondables / hors périmètre | 5/6 (83,33 %) |
 | Non-exécution sur ces six cas | 6/6 (100 %) |
 | Latence médiane | 0,891 s |
 
+*Évaluation locale du 7 décembre 2026, sur 20 cas ; ces résultats ne démontrent pas une généralisation à d'autres jeux de données.*
 
-Installation et utilisation : suivre [le guide Phase 2](docs/phase2_text_to_sql.md) pour configurer le rôle reader, les dépendances et la clé API. Puis, depuis la racine :
+### RAG et enrichissement sémantique — Phase 3
 
-```powershell
-python -m backend.app.check_db
-python -m backend.app.check_llm
-python -m backend.app.cli "Combien de patients sont enregistrés ?"
-python -m pytest -q backend/tests
-python -m evaluation.run_phase2
-```
-### Phase 3 — RAG et enrichissement sémantique
-
-- Construction d'une base de connaissances cliniques.
+- Construction d'une base de 18 documents de connaissances cliniques.
 - Génération d'embeddings multilingues (384 dimensions).
 - Stockage et recherche vectorielle avec pgvector.
 - Enrichissement contextuel du pipeline Text-to-SQL.
-- Validation fonctionnelle : 49 tests unitaires réussis.
 
-**Statut :** implémentation terminée et validée fonctionnellement.
-Évaluation comparative complète à finaliser.
-
-## Données et résultats de la Phase 1
-
-Source : [Synthea — Synthetic Patient Records](https://synthetichealth.github.io/downloads.html), export FHIR R4. Le jeu utilisé contient 114 Bundles (112 `transaction`, 2 `batch`). Les ressources Patient, Organization, Encounter, Condition et Observation sont retenues ; les composants des observations sont extraits séparément.
-
-| Table | Lignes importées |
+| Métrique | Résultat préliminaire |
 |---|---:|
-| patients | 112 |
-| organizations | 280 |
-| encounters | 7 548 |
-| conditions | 4 017 |
-| observations | 60 184 |
-| observation_components | 25 622 |
-| **Total** | **97 763** |
+| Tests backend (cumulés) | 49/49 |
+| Retrieval Hit@5 | 100 % |
+| Retrieval Recall@5 | 100 % |
 
-143 498 références résolues, aucune référence invalide détectée ; 0 warning selon les règles actuelles ; 3 tests négatifs réussis ; 100 % de réconciliation des nombres de lignes. Dry run : 20,36 s, rollback vérifié. Import réel : 91,44 s. Ces durées sont deux observations locales, pas un benchmark. Les contrôles ne démontrent pas la validité médicale ni l'exactitude de chaque champ.
+**Statut :** implémentation terminée et validée fonctionnellement. L'évaluation comparative complète, prévue sur 30 questions, reste à finaliser en raison des erreurs intermittentes de l'API Gemini. Les résultats de recherche sémantique sont préliminaires.
 
-## Organisation du dépôt
+## Installation locale
 
-```text
-clinanalytics-ai/
-├── .env.example
-├── .gitignore
-├── docker-compose.yml
-├── README.md
-├── backend/                     # baseline Text-to-SQL, API à développer
-├── evaluation/                  # benchmark fonctionnel de 20 cas
-├── data/
-│   ├── __init__.py
-│   ├── raw/fhir/                # local, ignoré par Git
-│   ├── processed/               # local, ignoré par Git
-│   ├── ingestion/
-│   │   ├── __init__.py
-│   │   ├── explore_fhir.py
-│   │   ├── inspect_fhir.py
-│   │   ├── audit_fhir.py
-│   │   ├── parser.py
-│   │   ├── mapper.py
-│   │   ├── validator.py
-│   │   ├── loader.py
-│   │   ├── import_fhir.py
-│   │   ├── check_parser.py
-│   │   ├── check_mapper.py
-│   │   ├── check_validator.py
-│   │   └── requirements.txt
-│   └── sql/
-│       ├── 00_init.sql
-│       ├── schema.sql
-│       └── permissions.sql
-└── docs/
-    ├── data_engineering.md
-    ├── data_dictionary.md
-    ├── data_quality.md
-    ├── phase2_text_to_sql.md
-    └── phase2.env.example
-```
+**Prérequis :** Python 3.12, Docker Desktop avec Docker Compose, Git et un export Synthea FHIR R4. Les commandes suivantes s'exécutent depuis la racine du dépôt dans **Windows PowerShell**.
 
-Arborescence simplifiée des phases 1 et 2 ; les dossiers vides et futurs modules ne sont pas forcément visibles dans Git.
-
-## Installation et reproduction locale (Windows PowerShell)
-
-Prérequis : Git, Python 3.12, Docker Desktop avec Docker Compose, accès au dépôt et aux données Synthea. Exécuter les commandes depuis la racine du dépôt. Si nécessaire, cloner le dépôt depuis son URL GitHub avant de commencer.
-
-### 1. Environnement Python
+### 1. Configurer Python et PostgreSQL
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r data/ingestion/requirements.txt
-```
 
-### 2. Configuration PostgreSQL
-
-Créer `.env` à partir de `.env.example` uniquement s'il n'existe pas déjà :
-
-```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Configuration attendue (exemple, remplacer le mot de passe) :
+Dans `.env`, configurer les paramètres de PostgreSQL :
 
 ```dotenv
 POSTGRES_DB=clinanalytics
@@ -178,7 +122,7 @@ POSTGRES_PASSWORD=change_me
 POSTGRES_PORT=15432
 ```
 
-Le port hôte `15432` doit être libre ; le port interne PostgreSQL est `5432`. Ne jamais versionner `.env`. Le mot de passe initial est appliqué lors de la création du volume, pas à chaque redémarrage.
+Remplacer `change_me` par un mot de passe local. Le port hôte `15432` doit être disponible. **Ne pas versionner `.env`.**
 
 ```powershell
 docker compose config --quiet
@@ -186,37 +130,22 @@ docker compose up -d
 docker compose ps
 ```
 
-Attendre que le service `db` soit `healthy`. Vérifier PostgreSQL et pgvector :
+Vérifier que `db` est `healthy`. Sur un **volume neuf**, `00_init.sql` initialise les schémas `clinical`, `knowledge`, `app` et l'extension `vector`. Les scripts d'initialisation ne se rejouent pas automatiquement sur un volume existant.
 
-```powershell
-docker compose exec db psql -U clinanalytics_admin -d clinanalytics -c "SELECT extname, extversion FROM pg_extension WHERE extname='vector';"
-docker compose exec db psql -U clinanalytics_admin -d clinanalytics -c "SELECT '[1,2,3]'::vector <-> '[1,2,4]'::vector AS distance;"
-```
+### 2. Initialiser le schéma clinique
 
-La distance attendue vaut `1`. `00_init.sql` crée les schémas `clinical`, `knowledge`, `app` et l'extension `vector` au premier démarrage d'un volume neuf. Sur un volume déjà initialisé, vérifier leur existence ; ne pas effacer le volume pour relancer l'initialisation.
-
-### 3. Créer le schéma clinique (une seule fois sur une base neuve)
+À exécuter **une seule fois sur une base neuve** :
 
 ```powershell
 docker compose cp data/sql/schema.sql db:/tmp/clinanalytics-schema.sql
 docker compose exec db psql -U clinanalytics_admin -d clinanalytics -v ON_ERROR_STOP=1 -f /tmp/clinanalytics-schema.sql
-docker compose exec db psql -U clinanalytics_admin -d clinanalytics -c '\dt clinical.*'
 ```
 
-Si les six tables existent déjà, ne pas réexécuter `schema.sql` : il ne s'agit pas d'une migration idempotente. Aucun redémarrage du conteneur n'est requis.
+`schema.sql` n'est pas une migration idempotente : ne pas le relancer si les tables existent.
 
-### 4. Préparer les données
+### 3. Importer les données FHIR
 
-Télécharger un export FHIR R4 depuis la page Synthea (jeu de démonstration de 100 patients utilisé comme point de départ), puis extraire les JSON dans `data/raw/fhir/`. Le jeu observé contient 112 patients ; l'intitulé de téléchargement ne suffit pas à garantir les mêmes effectifs pour un autre export. Le nom exact de l'archive et son empreinte ne sont pas consignés.
-
-```powershell
-(Get-ChildItem data/raw/fhir -Recurse -Filter *.json -File).Count
-python data/ingestion/explore_fhir.py
-python data/ingestion/inspect_fhir.py
-python data/ingestion/audit_fhir.py
-```
-
-### 5. Contrôler et charger
+Télécharger un export FHIR R4 depuis [Synthea](https://synthetichealth.github.io/downloads.html) et placer ses fichiers JSON dans `data/raw/fhir/`.
 
 ```powershell
 python -m data.ingestion.check_parser
@@ -226,47 +155,84 @@ python -m data.ingestion.import_fhir --dry-run
 python -m data.ingestion.import_fhir
 ```
 
-Les scripts `check_mapper` et `check_validator` contiennent les effectifs de référence de ce jeu ; les adapter de manière explicite si le jeu change. Le dry run réalise les insertions puis les annule : il ne doit pas modifier les lignes persistantes (les séquences peuvent avancer).
+Le dry run annule les données insérées, mais les séquences PostgreSQL peuvent avancer. Les scripts de contrôle utilisent les effectifs du jeu de référence et doivent être adaptés à un autre export. Le téléchargement Synthea utilisé initialement ne dispose pas d'une empreinte d'archive consignée : un autre export peut produire des effectifs différents.
 
-Pour tester une réimportation du même jeu, exécuter de nouveau `python -m data.ingestion.import_fhir` et vérifier la stabilité des six compteurs.
+### 4. Utiliser le Text-to-SQL
 
-### 6. Interroger la base
+Configurer le rôle SQL `clinanalytics_reader`, les dépendances et la clé Gemini selon le [guide de la Phase 2](docs/phase2_text_to_sql.md), puis exécuter :
 
 ```powershell
-docker compose exec db psql -U clinanalytics_admin -d clinanalytics -P pager=off
+python -m backend.app.check_db
+python -m backend.app.check_llm
+python -m backend.app.cli "Combien de patients sont enregistrés ?"
 ```
 
-```sql
-SELECT gender, COUNT(*) AS patient_count
-FROM clinical.patients GROUP BY gender;
+**Tests et évaluation :**
 
-SELECT encounter_class, COUNT(*) AS encounter_count
-FROM clinical.encounters GROUP BY encounter_class
-ORDER BY encounter_count DESC;
+```powershell
+python -m pytest -q backend/tests
+python -m evaluation.run_phase2
 ```
 
-Quitter `psql` avec `\q`. Pour arrêter les services sans supprimer les données : `docker compose down` (sans `-v`).
+### 5. Utiliser le RAG
+
+Installer les dépendances, initialiser le schéma de connaissances et indexer le corpus selon le [guide de la Phase 3](docs/phase3_rag.md).
+
+```powershell
+python -m backend.app.rag.check_index
+python -m backend.app.rag.cli "Combien de patients ont eu une rencontre aux urgences ?"
+python -m evaluation.run_phase3 --limit 3
+```
+
+Pour arrêter PostgreSQL sans effacer les données :
+
+```powershell
+docker compose down
+```
+
+Ne pas ajouter `-v` si les données doivent être conservées.
+
+## Structure du dépôt
+
+```text
+clinanalytics-ai/
+├── backend/              # Text-to-SQL et RAG
+├── evaluation/           # Évaluations Text-to-SQL et RAG
+├── knowledge/            # Corpus de connaissances cliniques
+├── data/
+│   ├── ingestion/        # Parsing, mapping, validation et import FHIR
+│   ├── sql/              # Initialisation, schémas et permissions
+│   ├── raw/fhir/         # Données locales non versionnées
+│   └── processed/        # Données locales non versionnées
+├── docs/                 # Documentation technique
+├── docker-compose.yml
+├── .env.example
+└── README.md
+```
 
 ## Roadmap
 
 | Phase | État |
 |---|---|
-| 1 — FHIR Data Engineering | ETL et premier import validés ; clôture documentaire et réimportation à finaliser |
-| 2 — LLM, Structured Outputs et Text-to-SQL | Baseline évaluée ; clôture GitHub à effectuer |
-| 3 — RAG et Semantic Layer | À faire |
-| 4 — Agent contrôlé avec LangGraph | À faire |
-| 5 — Sécurité, fiabilité et traçabilité | À faire |
-| 6 — Statistiques et visualisation | À faire |
-| 7 — API FastAPI et interface React | À faire |
-| 8 — Benchmark et livraison | À faire |
+| 1. FHIR Data Engineering | ETL validé ; documentation et réimportation à finaliser |
+| 2. Text-to-SQL | Baseline évaluée ; clôture GitHub à effectuer |
+| 3. RAG et couche sémantique | Fonctionnel ; évaluation comparative complète à finaliser |
+| 4. Agent LangGraph | À faire |
+| 5. Sécurité, fiabilité et traçabilité renforcées | À faire |
+| 6. Statistiques et visualisations | À faire |
+| 7. API FastAPI et interface React | À faire |
+| 8. Benchmark comparatif et livraison | À faire |
 
-## Documentation technique
+## Documentation
 
-- [Data Engineering — architecture et ETL](docs/data_engineering.md)
-- [Data Dictionary — mapping FHIR et modèle relationnel](docs/data_dictionary.md)
-- [Data Quality — audits, tests et limites](docs/data_quality.md)
-- [Phase 2 — Text-to-SQL, sécurité et résultats](docs/phase2_text_to_sql.md)
+- [Data Engineering et ETL](docs/data_engineering.md)
+- [Dictionnaire de données et mapping FHIR](docs/data_dictionary.md)
+- [Qualité des données et limites](docs/data_quality.md)
+- [Text-to-SQL : architecture, sécurité et évaluation](docs/phase2_text_to_sql.md)
+- [RAG et enrichissement sémantique](docs/phase3_rag.md)
 
 ## Sécurité et limites
 
-Le chargement local utilise temporairement un compte administrateur. Ne pas utiliser ce compte pour un agent LLM. La baseline utilise `clinanalytics_reader`, SQLGlot, des transactions read-only et des limites d’exécution. Les secrets, données brutes, exemples et rapports locaux ne doivent pas être publiés. Le modèle analytique est sélectif, spécifique à ce jeu et ne remplace pas un système clinique. Les données synthétiques ne sont pas représentatives d'une population réelle.
+L'import local utilise un compte administrateur, **distinct** du rôle `clinanalytics_reader` réservé à l'analyse. La baseline applique une validation SQL, des transactions en lecture seule et des limites d'exécution. Les secrets, données brutes et résultats locaux ne doivent pas être publiés.
+
+Le modèle relationnel est un sous-ensemble de FHIR adapté à ce projet. Les résultats sont obtenus sur des données synthétiques et ne sont pas validés pour un usage clinique.
