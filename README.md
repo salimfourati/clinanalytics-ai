@@ -4,17 +4,18 @@
 
 ClinAnalytics AI est un projet personnel d'analyse conversationnelle de données de santé synthétiques. Il vise à permettre l'interrogation d'une base clinique en langage naturel, avec des réponses calculées, des requêtes SQL vérifiables et, à terme, des analyses statistiques et des visualisations.
 
-**État du projet (24 décembre 2026) :** ingestion FHIR R4, baseline Text-to-SQL et RAG opérationnels. **49/49 tests réussis** et **95 % d'exactitude** pour la baseline Text-to-SQL sur un jeu d'évaluation de 20 cas. L'évaluation comparative complète du RAG reste à finaliser.
+**État du projet (25 décembre 2026) :** ingestion FHIR R4, Text-to-SQL, RAG et agent conversationnel LangGraph opérationnels. **65/65 tests réussis** et **95 % d'exactitude** pour la baseline Text-to-SQL sur un jeu d'évaluation de 20 cas. L'évaluation comparative complète du RAG reste à finaliser.
 
 ## Fonctionnalités
 
 | Disponible | En développement |
 |---|---|
-| Import de Bundles FHIR R4 vers PostgreSQL | Agent orchestré avec LangGraph |
+| Import de Bundles FHIR R4 vers PostgreSQL | Sécurité, fiabilité et traçabilité renforcées |
 | Validation et contrôle qualité des données | Outils statistiques et visualisations |
 | Génération et exécution contrôlée de SQL en langage naturel | API FastAPI et interface React |
 | Évaluation fonctionnelle du Text-to-SQL | |
 | Couche sémantique RAG | |
+| Agent LangGraph et mémoire conversationnelle | |
 
 Le projet ne traite que des données synthétiques et n'a pas vocation à fournir des diagnostics, des recommandations thérapeutiques ou un service clinique en production. Il ne constitue pas un serveur FHIR.
 
@@ -26,20 +27,37 @@ flowchart TD
     ETL --> DB[(PostgreSQL 16 : clinical)]
     K[Corpus de connaissances cliniques] --> EMB[Embeddings multilingues]
     EMB --> KD[(PostgreSQL 16 : knowledge + pgvector)]
-    Q[Question en langage naturel] --> QE[Embedding de la question]
-    QE --> RET[Recherche vectorielle top 5]
+
+    Q[Question en langage naturel] --> CT
+    M[(Mémoire conversationnelle en RAM)] -. Historique .-> CT
+
+    subgraph AG[Orchestration LangGraph]
+        CT[Contextualisation de la question]
+        CT -- Question résolue --> QE[Embedding de la question]
+        CT -- Ambiguïté ou erreur --> RESP[Réponse ou clarification]
+        QE --> RET[Recherche vectorielle top 5]
+        RET -- Contexte disponible --> LLM[Gemini : génération d'un QueryPlan]
+        RET -- Erreur --> RESP
+        LLM --> G{Question répondable ?}
+        LLM -- Erreur API --> RESP
+        G -- Non --> RESP
+        G -- Oui --> V[Validation SQL avec SQLGlot]
+        V -- SQL autorisé --> R[Exécution SQL en lecture seule]
+        V -- SQL rejeté --> RESP
+        R -- Erreur SQL --> RESP
+        RES[Résultats et SQL traçable] --> RESP
+        RESP -- Synthèse facultative --> SYN[Reformulation Gemini]
+        RESP -- Sinon --> H[Mémorisation du tour utile]
+        SYN --> H
+    end
+
     KD --> RET
-    RET --> LLM[Gemini : génération d'un QueryPlan]
-    Q --> LLM
-    LLM --> G{Question répondable ?}
-    G -- Non --> A[Abstention / clarification]
-    G -- Oui --> V[Validation SQL avec SQLGlot]
-    V --> R[Exécution SQL en lecture seule]
     R --> DB
-    DB --> RES[Résultats et SQL traçable]
+    DB --> RES
+    H --> M
 ```
 
-**Implémenté :** ETL FHIR, baseline Text-to-SQL et couche RAG fondée sur `pgvector`, qui exploite les connaissances du schéma et les définitions métier. Les dossiers patients ne sont pas vectorisés. **Architecture cible :** interface React/TypeScript, API FastAPI, agent LangGraph et outils analytiques.
+**Implémenté :** ETL FHIR, Text-to-SQL, couche RAG fondée sur `pgvector` et orchestration conversationnelle avec LangGraph. Le RAG exploite les connaissances du schéma et les définitions métier ; les dossiers patients ne sont pas vectorisés. **Architecture cible :** interface React/TypeScript, API FastAPI et outils analytiques.
 
 ### Stack technique
 
@@ -47,7 +65,8 @@ flowchart TD
 - **IA et requêtes :** Gemini (`gemini-3.1-flash-lite`), `google-genai`, Pydantic, SQLAlchemy Core, SQLGlot.
 - **RAG :** pgvector, Sentence Transformers, `intfloat/multilingual-e5-small`, PyYAML.
 - **Tests :** Pytest, jeux d'évaluation de 20 cas (Text-to-SQL) et 30 cas (comparaison Baseline/RAG).
-- **À venir :** LangChain, LangGraph, FastAPI, React, TypeScript, Pandas, SciPy et Plotly.
+- **Orchestration :** LangGraph, `InMemorySaver` pour la mémoire conversationnelle.
+- **À venir :** LangChain, FastAPI, React, TypeScript, Pandas, SciPy et Plotly.
 
 ## Résultats
 
@@ -98,6 +117,17 @@ Le modèle génère un `QueryPlan` structuré. Les questions non répondables d�
 | Retrieval Recall@5 | 100 % |
 
 **Statut :** implémentation terminée et validée fonctionnellement. L'évaluation comparative complète, prévue sur 30 questions, reste à finaliser en raison des erreurs intermittentes de l'API Gemini. Les résultats de recherche sémantique sont préliminaires.
+
+### Agent LangGraph et mémoire conversationnelle — Phase 4
+
+- Orchestration du pipeline RAG et Text-to-SQL avec LangGraph.
+- Mémoire conversationnelle à court terme.
+- Contextualisation des questions de suivi.
+- Gestion des ambiguïtés et des erreurs d'exécution.
+- Reformulation facultative des résultats SQL par le LLM.
+- Validation fonctionnelle : 65/65 tests unitaires réussis (49 précédents et 16 nouveaux).
+
+**Limites :** la mémoire conversationnelle exploite les quatre derniers tours utiles et disparaît au redémarrage. La synthèse par Gemini est facultative et limitée aux agrégats numériques scalaires ; le résultat SQL exact reste la référence.
 
 ## Installation locale
 
@@ -184,6 +214,23 @@ python -m backend.app.rag.cli "Combien de patients ont eu une rencontre aux urge
 python -m evaluation.run_phase3 --limit 3
 ```
 
+### 6. Utiliser l'assistant conversationnel
+
+Installer les dépendances de la phase 4, puis lancer l'assistant :
+
+```powershell
+python -m pip install -r backend/requirements-agent.txt
+python -m backend.app.agent.cli --debug
+```
+
+Pour activer la reformulation facultative par Gemini :
+
+```powershell
+python -m backend.app.agent.cli --synthesize --debug
+```
+
+Utiliser `/new` pour ouvrir une nouvelle conversation et `exit` pour quitter. Voir le [guide de la Phase 4](docs/phase4_agent.md).
+
 Pour arrêter PostgreSQL sans effacer les données :
 
 ```powershell
@@ -196,7 +243,7 @@ Ne pas ajouter `-v` si les données doivent être conservées.
 
 ```text
 clinanalytics-ai/
-├── backend/              # Text-to-SQL et RAG
+├── backend/              # Text-to-SQL, RAG et agent LangGraph
 ├── evaluation/           # Évaluations Text-to-SQL et RAG
 ├── knowledge/            # Corpus de connaissances cliniques
 ├── data/
@@ -217,7 +264,7 @@ clinanalytics-ai/
 | 1. FHIR Data Engineering | ETL validé ; documentation et réimportation à finaliser |
 | 2. Text-to-SQL | Baseline évaluée ; clôture GitHub à effectuer |
 | 3. RAG et couche sémantique | Fonctionnel ; évaluation comparative complète à finaliser |
-| 4. Agent LangGraph | À faire |
+| 4. Agent LangGraph | Validée ; mémoire conversationnelle opérationnelle |
 | 5. Sécurité, fiabilité et traçabilité renforcées | À faire |
 | 6. Statistiques et visualisations | À faire |
 | 7. API FastAPI et interface React | À faire |
@@ -230,9 +277,10 @@ clinanalytics-ai/
 - [Qualité des données et limites](docs/data_quality.md)
 - [Text-to-SQL : architecture, sécurité et évaluation](docs/phase2_text_to_sql.md)
 - [RAG et enrichissement sémantique](docs/phase3_rag.md)
+- [Agent LangGraph et mémoire conversationnelle](docs/phase4_agent.md)
 
 ## Sécurité et limites
 
-L'import local utilise un compte administrateur, **distinct** du rôle `clinanalytics_reader` réservé à l'analyse. La baseline applique une validation SQL, des transactions en lecture seule et des limites d'exécution. Les secrets, données brutes et résultats locaux ne doivent pas être publiés.
+L'import local utilise un compte administrateur, **distinct** du rôle `clinanalytics_reader` réservé à l'analyse. Le pipeline, y compris l'agent LangGraph, applique une validation SQL, des transactions en lecture seule et des limites d'exécution. Les secrets, données brutes et résultats locaux ne doivent pas être publiés.
 
 Le modèle relationnel est un sous-ensemble de FHIR adapté à ce projet. Les résultats sont obtenus sur des données synthétiques et ne sont pas validés pour un usage clinique.

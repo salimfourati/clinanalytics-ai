@@ -1,0 +1,68 @@
+"""CLI interactive, sans dépendance à une interface web ou LangSmith."""
+import argparse
+import json
+from time import perf_counter
+
+from backend.app.agent.graph import build_graph, new_thread, run_turn
+from backend.app.agent.llm import GeminiConversation
+from backend.app.database.connection import get_engine
+from backend.app.database.introspection import describe_schema
+from backend.app.llm.provider import get_provider
+from backend.app.rag.embeddings import Embedder
+from backend.app.rag.retriever import Retriever
+
+
+def main():
+    parser = argparse.ArgumentParser(description="ClinAnalytics AI — agent conversationnel")
+    parser.add_argument("question", nargs="?")
+    parser.add_argument("--synthesize", action="store_true", help="Gemini reformule les agrégats numériques scalaires (appel supplémentaire)")
+    parser.add_argument("--debug", action="store_true", help="Afficher SQL validé, sources, étapes et erreurs")
+    args = parser.parse_args()
+    engine = get_engine()
+    try:
+        provider = get_provider()
+        graph = build_graph(engine, provider, describe_schema(engine), Retriever(engine, Embedder()),
+                            GeminiConversation(provider), synthesize=args.synthesize)
+        thread_id = new_thread()
+
+        def run(question):
+            start = perf_counter()
+            state = run_turn(graph, question, thread_id)
+            result = state["result"]
+            print("\nAssistant :", state["answer"])
+            if result.get("outcome") == "executed":
+                # Exact SQL data is authoritative, even if optional wording is model-generated.
+                print("Résultat SQL :", json.dumps({"columns": result["columns"], "rows": result["rows"],
+                                                   "truncated": result["truncated"]}, ensure_ascii=False))
+            if args.debug:
+                debug = {"resolved_question": state["resolved_question"], "steps": state["steps"],
+                         "status": result.get("status"), "outcome": result.get("outcome"),
+                         "sql": result.get("sql"), "sources": [h["id"] for h in state["retrieval"]],
+                         "retrieval_s": state["retrieval_s"], "answer_mode": state["answer_mode"],
+                         "error": result.get("error"), "http_status": result.get("http_status"),
+                         "synthesis_error": state["synthesis_error"] or None,
+                         "model_calls": state["model_calls"], "latency_s": round(perf_counter()-start, 3)}
+                print(json.dumps(debug, ensure_ascii=False, indent=2))
+
+        if args.question:
+            run(args.question)
+        else:
+            print("ClinAnalytics AI — conversation en mémoire RAM. /new : nouveau fil ; exit : quitter.")
+            while True:
+                try:
+                    question = input("\nVous : ").strip()
+                except (EOFError, KeyboardInterrupt):
+                    break
+                if question.lower() == "exit":
+                    break
+                if question.lower() == "/new":
+                    thread_id = new_thread()
+                    print("Nouvelle conversation.")
+                elif question:
+                    run(question)
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    main()
