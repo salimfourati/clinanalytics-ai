@@ -38,6 +38,7 @@ class AgentState(TypedDict, total=False):
     retrieval: list[dict]
     retrieval_s: float
     result: dict
+    analytics: dict
     answer: str
     answer_mode: str
     synthesis_error: str

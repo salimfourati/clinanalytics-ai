@@ -2,21 +2,22 @@
 
 **FHIR-based Agentic Healthcare Data Analyst**
 
-ClinAnalytics AI est un projet personnel d'analyse conversationnelle de données de santé synthétiques. Il vise à permettre l'interrogation d'une base clinique en langage naturel, avec des réponses calculées, des requêtes SQL vérifiables et, à terme, des analyses statistiques et des visualisations.
+ClinAnalytics AI est un projet personnel d'analyse conversationnelle de données de santé synthétiques. Il vise à permettre l'interrogation d'une base clinique en langage naturel, avec des réponses calculées, des requêtes SQL vérifiables, des analyses statistiques et des visualisations interactives.
 
-**État du projet (27 décembre 2026) :** ingestion FHIR R4, Text-to-SQL, RAG et agent conversationnel LangGraph opérationnels, avec sécurité et traçabilité renforcées. **96/96 tests réussis**, **21/21 contrôles des permissions PostgreSQL validés** et **95 % d'exactitude** lors de l'évaluation historique de la baseline Text-to-SQL sur 20 cas. L'évaluation comparative complète du RAG reste à finaliser.
+**État du projet (27 décembre 2026) :** ingestion FHIR R4, Text-to-SQL, RAG, agent conversationnel LangGraph, sécurité renforcée et module statistique avec visualisations interactives opérationnels. **132/132 tests réussis**, **21/21 contrôles des permissions PostgreSQL validés** et **95 % d'exactitude** lors de l'évaluation historique de la baseline Text-to-SQL sur 20 cas. L'évaluation comparative complète du RAG reste à finaliser.
 
 ## Fonctionnalités
 
 | Disponible | En développement |
 |---|---|
-| Import de Bundles FHIR R4 vers PostgreSQL | Outils statistiques et visualisations |
-| Validation et contrôle qualité des données | API FastAPI et interface React |
+| Import de Bundles FHIR R4 vers PostgreSQL | API FastAPI et interface React |
+| Validation et contrôle qualité des données | Benchmark comparatif final |
 | Génération et exécution contrôlée de SQL en langage naturel | |
 | Évaluation fonctionnelle du Text-to-SQL | |
 | Couche sémantique RAG | |
 | Agent LangGraph et mémoire conversationnelle | |
 | Sécurité SQL, résilience Gemini et journalisation locale | |
+| Statistiques descriptives, corrélations et visualisations interactives | |
 
 Le projet ne traite que des données synthétiques et n'a pas vocation à fournir des diagnostics, des recommandations thérapeutiques ou un service clinique en production. Il ne constitue pas un serveur FHIR.
 
@@ -40,7 +41,7 @@ flowchart TD
         CT -- Question résolue --> QE[Embedding de la question]
         CT -- Ambiguïté ou erreur --> RESP[Réponse ou clarification]
         QE --> RET[Recherche vectorielle top 5]
-        RET -- Contexte disponible --> LLM[Gemini : génération d'un QueryPlan et retry borné]
+        RET -- Contexte disponible --> LLM[Gemini : QueryPlan ou AnalyticsQueryPlan et retry borné]
         RET -- Erreur --> RESP
         LLM --> G{Question répondable ?}
         LLM -- Erreur API --> RESP
@@ -51,7 +52,13 @@ flowchart TD
         POL -- Conforme --> R[Exécution SQL en lecture seule]
         POL -- Non conforme --> RESP
         R -- Erreur SQL --> RESP
-        RES[Résultats et SQL traçable] --> RESP
+        RES[Résultats et SQL traçable] --> ANA{Mode analytique activé ?}
+        ANA -- Oui --> QC{Résultat compatible avec l’analyse ?}
+        QC -- Non --> RESP
+        QC -- Oui --> STAT[Pandas et SciPy : statistiques si pertinentes]
+        STAT --> CHART[Plotly : visualisation si pertinente]
+        CHART --> RESP
+        ANA -- Non --> RESP
         RESP -- Synthèse facultative --> SYN[Reformulation Gemini]
         RESP -- Sinon --> H[Mémorisation du tour utile]
         SYN --> H
@@ -64,7 +71,7 @@ flowchart TD
     H --> LOG[(Journal d'audit JSONL local)]
 ```
 
-**Implémenté :** ETL FHIR, Text-to-SQL, couche RAG fondée sur `pgvector` et orchestration conversationnelle avec LangGraph, avec contrôle renforcé des requêtes, audit des droits et journalisation locale. Le RAG exploite les connaissances du schéma et les définitions métier ; les dossiers patients ne sont pas vectorisés. **Architecture cible :** interface React/TypeScript, API FastAPI et outils analytiques.
+**Implémenté :** ETL FHIR, Text-to-SQL, couche RAG fondée sur `pgvector`, orchestration conversationnelle avec LangGraph, sécurité renforcée et module analytique déterministe avec visualisations interactives. Le RAG exploite les connaissances du schéma et les définitions métier ; les dossiers patients ne sont pas vectorisés. **Prochaine étape :** API FastAPI et interface React/TypeScript.
 
 ### Stack technique
 
@@ -74,7 +81,8 @@ flowchart TD
 - **Tests :** Pytest, jeux d'évaluation de 20 cas (Text-to-SQL) et 30 cas (comparaison Baseline/RAG).
 - **Orchestration :** LangGraph, `InMemorySaver` pour la mémoire conversationnelle.
 - **Sécurité et traçabilité :** permissions PostgreSQL, validation structurelle SQLGlot, retry borné Gemini et journal JSONL avec rotation.
-- **À venir :** LangChain, FastAPI, React, TypeScript, Pandas, SciPy et Plotly.
+- **Analyse statistique et visualisation :** Pandas, NumPy, SciPy et Plotly.
+- **À venir :** FastAPI, React et TypeScript.
 
 ## Résultats
 
@@ -154,6 +162,25 @@ Le modèle génère un `QueryPlan` structuré. Les questions non répondables d�
 | Journalisation | Opérationnelle |
 
 **Limites :** ces contrôles ne garantissent ni la validité sémantique de toutes les requêtes ni la sécurité d'un système clinique en production. L'évaluation historique des phases 2 et 3 n'a pas été recalculée après les changements de politique SQL et de retry.
+
+### Statistiques et visualisations — Phase 6
+
+Le mode analytique étend le plan généré par Gemini avec `AnalyticsQueryPlan`, `StatisticsSpec` et `ChartSpec`. Le LLM propose les méthodes et les axes ; les calculs sont exécutés de manière déterministe par Python à partir des résultats SQL validés.
+
+- Statistiques descriptives : effectif, moyenne, médiane, écart-type, quartiles, minimum et maximum.
+- Distribution des âges à une date explicite et statistiques par groupe.
+- Corrélations descriptives de Pearson et Spearman.
+- Sélection automatique du graphique selon les données : barres, courbes, histogrammes, nuages de points et boxplots.
+- Contrôles des unités, de la granularité, des valeurs manquantes et des résultats tronqués.
+- Export HTML interactif local et représentation JSON des figures Plotly, réutilisable par la future interface.
+
+| Contrôle | Résultat |
+|---|---:|
+| Tests backend (cumulés) | 132/132 |
+| Tests analytiques ajoutés | 36 |
+| Types de graphiques pris en charge | 5 |
+
+**Limites :** les analyses sur des résultats tronqués sont bloquées ; les statistiques individuelles nécessitent une granularité unique et des unités homogènes. Les corrélations ne constituent ni des tests d'hypothèse ni des conclusions cliniques. La sélection automatique des visualisations et la qualité sémantique des requêtes restent à évaluer de manière systématique sur des questions réelles du jeu synthétique.
 
 ## Installation locale
 
@@ -273,6 +300,25 @@ Get-Content "data/processed/audit/agent.jsonl" -Encoding UTF8 -Tail 5
 
 En cas de contrôle des permissions en échec, consulter le [guide de la Phase 5](docs/phase5_security.md) avant d'appliquer une correction.
 
+### 8. Utiliser les statistiques et visualisations
+
+```powershell
+python -m pip install -r backend/requirements-analytics.txt
+python -m pytest -q backend/tests
+python -m backend.app.agent.cli --analytics --debug
+```
+
+Le mode analytique est optionnel et ne nécessite aucune migration SQL ni réimportation FHIR. La sélection du graphique peut être automatique ; il n'est pas nécessaire de préciser son type dans la question.
+
+Les fichiers HTML générés sont enregistrés dans `data/processed/charts/`. Pour ouvrir le dernier graphique :
+
+```powershell
+$chart = Get-ChildItem data/processed/charts/*.html | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ($chart) { Invoke-Item $chart.FullName }
+```
+
+Voir le [guide de la Phase 6](docs/phase6_analytics.md).
+
 Pour arrêter PostgreSQL sans effacer les données :
 
 ```powershell
@@ -285,14 +331,14 @@ Ne pas ajouter `-v` si les données doivent être conservées.
 
 ```text
 clinanalytics-ai/
-├── backend/              # Text-to-SQL, RAG, agent LangGraph et sécurité
+├── backend/              # Text-to-SQL, RAG, agent, sécurité et analyses
 ├── evaluation/           # Évaluations Text-to-SQL et RAG
 ├── knowledge/            # Corpus de connaissances cliniques
 ├── data/
 │   ├── ingestion/        # Parsing, mapping, validation et import FHIR
 │   ├── sql/              # Initialisation, schémas et permissions
 │   ├── raw/fhir/         # Données locales non versionnées
-│   └── processed/        # Données, rapports et journal local non versionnés
+│   └── processed/        # Données, rapports, graphiques et audit non versionnés
 ├── docs/                 # Documentation technique
 ├── docker-compose.yml
 ├── .env.example
@@ -308,7 +354,7 @@ clinanalytics-ai/
 | 3. RAG et couche sémantique | Fonctionnel ; évaluation comparative complète à finaliser |
 | 4. Agent LangGraph | Validée ; mémoire conversationnelle opérationnelle |
 | 5. Sécurité, fiabilité et traçabilité renforcées | Validée ; 96 tests et 21 contrôles des permissions réussis |
-| 6. Statistiques et visualisations | À faire |
+| 6. Statistiques et visualisations | Validée fonctionnellement ; 132 tests cumulés réussis |
 | 7. API FastAPI et interface React | À faire |
 | 8. Benchmark comparatif et livraison | À faire |
 
@@ -321,9 +367,10 @@ clinanalytics-ai/
 - [RAG et enrichissement sémantique](docs/phase3_rag.md)
 - [Agent LangGraph et mémoire conversationnelle](docs/phase4_agent.md)
 - [Sécurité, fiabilité et traçabilité](docs/phase5_security.md)
+- [Statistiques et visualisations](docs/phase6_analytics.md)
 
 ## Sécurité et limites
 
-L'import local utilise un compte administrateur, **distinct** du rôle `clinanalytics_reader` réservé à l'analyse. Le pipeline, y compris l'agent LangGraph, applique une validation SQL renforcée, des transactions en lecture seule et des limites d'exécution. La CLI vérifie les permissions au démarrage et journalise les métadonnées des analyses sans enregistrer les prompts ni les résultats SQL. Le journal local n'est ni chiffré ni inviolable. Les secrets, données brutes et résultats locaux ne doivent pas être publiés.
+L'import local utilise un compte administrateur, **distinct** du rôle `clinanalytics_reader` réservé à l'analyse. Le pipeline, y compris l'agent LangGraph, applique une validation SQL renforcée, des transactions en lecture seule et des limites d'exécution. La CLI vérifie les permissions au démarrage et journalise les métadonnées des analyses sans enregistrer les prompts ni les résultats SQL. Le journal local n'est ni chiffré ni inviolable. Les fichiers de visualisation peuvent contenir des valeurs individuelles synthétiques et restent locaux. Les secrets, données brutes, graphiques générés et résultats locaux ne doivent pas être publiés.
 
 Le modèle relationnel est un sous-ensemble de FHIR adapté à ce projet. Les résultats sont obtenus sur des données synthétiques et ne sont pas validés pour un usage clinique.

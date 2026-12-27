@@ -9,7 +9,7 @@ from pathlib import Path
 from backend.app.config import ROOT
 
 DEFAULT_PATH = ROOT / "data" / "processed" / "audit" / "agent.jsonl"
-STEPS = {"contextualize", "retrieve", "text_to_sql", "respond", "synthesize", "remember"}
+STEPS = {"contextualize", "retrieve", "text_to_sql", "analyze_data", "respond", "synthesize", "remember"}
 OUTCOMES = {"executed", "not_executed", "rejected", "model_error", "retrieval_error",
             "database_error", "pipeline_error", "workflow_error"}
 
@@ -31,6 +31,10 @@ def make_record(state, request_id, thread_id, elapsed):
     outcome = result.get("outcome")
     status = result.get("status")
     usage = result.get("usage") or {}
+    analysis = state.get("analytics") or {}
+    analytics_status = analysis.get("status")
+    method = (analysis.get("statistics") or {}).get("method")
+    kind = (analysis.get("chart") or {}).get("kind")
     # Only whitelist known metadata; never serialize the state or exception text.
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
@@ -50,6 +54,9 @@ def make_record(state, request_id, thread_id, elapsed):
         "input_tokens_sql": usage.get("input_tokens") if type(usage.get("input_tokens")) is int else None,
         "output_tokens_sql": usage.get("output_tokens") if type(usage.get("output_tokens")) is int else None,
         "synthesis_failed": bool(state.get("synthesis_error")),
+        "analytics_status": analytics_status if analytics_status in {"completed", "partial", "blocked", "error", "not_requested", "not_run"} else None,
+        "statistics_method": method if method in {"describe", "group_summary", "pearson", "spearman", "age_description"} else None,
+        "chart_kind": kind if kind in {"bar", "line", "histogram", "scatter", "box"} else None,
     }
 
 

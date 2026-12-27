@@ -65,7 +65,7 @@ def _scalar_aggregate(result):
     return value_text
 
 
-def build_graph(engine, provider, schema, retriever, conversation, *, synthesize=False, checkpointer=None):
+def build_graph(engine, provider, schema, retriever, conversation, *, synthesize=False, checkpointer=None, analytics_fn=None):
     """Dependency-injected for offline tests; use a dedicated reader in the real CLI."""
     saver = checkpointer if checkpointer is not None else InMemorySaver()
 
@@ -74,7 +74,7 @@ def build_graph(engine, provider, schema, retriever, conversation, *, synthesize
         history = state.get("history", [])[-HISTORY_LIMIT:]
         update = {
             "resolved_question": question, "history": history,
-            "retrieval": [], "retrieval_s": 0.0, "result": {},
+            "retrieval": [], "retrieval_s": 0.0, "result": {}, "analytics": {},
             "answer": "", "answer_mode": "", "synthesis_error": "",
             "model_calls": 0, "steps": ["contextualize"],
         }
@@ -119,6 +119,14 @@ def build_graph(engine, provider, schema, retriever, conversation, *, synthesize
             result = {"outcome": "pipeline_error", **_safe_error(exc)}
         return {"result": result, "model_calls": state["model_calls"] + 1,
                 **_trace(state, "text_to_sql")}
+
+    def analyze_data(state):
+        try:
+            analysis = _json_safe(analytics_fn(state["result"]))
+        except Exception as exc:
+            analysis = {"status": "error", "statistics": None, "chart": None,
+                        "summary": "", "warnings": [f"Analyse locale indisponible ({type(exc).__name__})."]}
+        return {"analytics": analysis, **_trace(state, "analyze_data")}
 
     def respond(state):
         result = state["result"]
@@ -177,7 +185,14 @@ def build_graph(engine, provider, schema, retriever, conversation, *, synthesize
                                    {"respond": "respond", "retrieve": "retrieve"})
     workflow.add_conditional_edges("retrieve", lambda s: "respond" if s["result"] else "text_to_sql",
                                    {"respond": "respond", "text_to_sql": "text_to_sql"})
-    workflow.add_edge("text_to_sql", "respond")
+    if analytics_fn is not None:
+        workflow.add_node("analyze_data", analyze_data)
+        workflow.add_conditional_edges("text_to_sql", lambda s: "analyze_data" if
+                                       s["result"].get("outcome") == "executed" else "respond",
+                                       {"analyze_data": "analyze_data", "respond": "respond"})
+        workflow.add_edge("analyze_data", "respond")
+    else:
+        workflow.add_edge("text_to_sql", "respond")
     workflow.add_conditional_edges("respond", lambda s: "synthesize" if synthesize and
                                    _scalar_aggregate(s["result"]) is not None else "remember",
                                    {"synthesize": "synthesize", "remember": "remember"})
@@ -205,7 +220,7 @@ def run_turn(graph, question, thread_id, *, audit=None):
         state = {"resolved_question": question, "result": {"outcome": "workflow_error", **_safe_error(exc)},
                  "answer": "Le workflow a échoué. Aucun résultat fiable.",
                  "answer_mode": "deterministic", "steps": [], "retrieval": [],
-                 "retrieval_s": 0.0, "model_calls": None, "synthesis_error": ""}
+                 "retrieval_s": 0.0, "model_calls": None, "synthesis_error": "", "analytics": {}}
     state["request_id"] = request_id
     if audit is not None:
         try:

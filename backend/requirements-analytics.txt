@@ -1,0 +1,4 @@
+-r requirements-agent.txt
+pandas>=2.2,<4
+scipy>=1.14,<2
+plotly>=5.24,<8
