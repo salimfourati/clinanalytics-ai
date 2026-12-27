@@ -1,6 +1,7 @@
 import sqlglot
 from sqlglot import exp
 from backend.app.config import ALLOWED_TABLES, MAX_ROWS, MAX_SQL_LENGTH
+from backend.app.security.query_policy import check_structure
 
 class UnsafeSQL(ValueError):
     pass
@@ -57,6 +58,9 @@ def validate_sql(query: str, max_rows: int = MAX_ROWS) -> str:
                 or node.args.get('kind') not in (None, '', 'INNER', 'OUTER')
                 or not node.args.get('on')):
                 raise UnsafeSQL('Only INNER/LEFT JOIN ON is supported')
+    structural_error = check_structure(tree)
+    if structural_error:
+        raise UnsafeSQL(structural_error)
     limit = tree.args.get('limit')
     cap = max_rows + 1  # extra row indicates truncation
     if limit is not None:

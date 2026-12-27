@@ -12,11 +12,11 @@ class GeminiProvider:
     name = 'gemini'
     def __init__(self):
         from google import genai
-        from google.genai import types
+        from backend.app.llm.retry import gemini_http_options
         self.last_usage = {}
-        self.model = os.getenv('GEMINI_MODEL', 'gemini-3.8-flash')
+        self.model = os.getenv('GEMINI_MODEL', 'gemini-3.1-flash-lite')
         self.client = genai.Client(api_key=required('GEMINI_API_KEY'), vertexai=False,
-            http_options=types.HttpOptions(timeout=60000))
+            http_options=gemini_http_options())
 
     def generate(self, system: str, question: str) -> QueryPlan:
         from google.genai import types

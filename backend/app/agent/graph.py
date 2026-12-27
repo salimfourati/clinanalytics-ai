@@ -190,11 +190,28 @@ def new_thread():
     return str(uuid4())
 
 
-def run_turn(graph, question, thread_id):
+def run_turn(graph, question, thread_id, *, audit=None):
     """Thread ID controls checkpoint isolation. A new ID starts a new conversation."""
     if not isinstance(question, str):
         raise TypeError("Question must be a string")
     if not isinstance(thread_id, str) or not thread_id.strip() or len(thread_id) > 128:
         raise ValueError("Invalid thread ID")
-    return graph.invoke({"user_question": question},
-                        config={"configurable": {"thread_id": thread_id}, "recursion_limit": 15})
+    request_id = new_thread()
+    start = perf_counter()
+    try:
+        state = graph.invoke({"user_question": question},
+                             config={"configurable": {"thread_id": thread_id}, "recursion_limit": 15})
+    except Exception as exc:
+        state = {"resolved_question": question, "result": {"outcome": "workflow_error", **_safe_error(exc)},
+                 "answer": "Le workflow a échoué. Aucun résultat fiable.",
+                 "answer_mode": "deterministic", "steps": [], "retrieval": [],
+                 "retrieval_s": 0.0, "model_calls": None, "synthesis_error": ""}
+    state["request_id"] = request_id
+    if audit is not None:
+        try:
+            audit.record(state, request_id, thread_id, perf_counter()-start)
+            state["audit_written"] = True
+        except Exception:
+            # Logging failure is visible but never causes SQL or LLM to run again.
+            state["audit_written"] = False
+    return state

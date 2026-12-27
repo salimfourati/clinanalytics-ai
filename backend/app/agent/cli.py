@@ -10,6 +10,8 @@ from backend.app.database.introspection import describe_schema
 from backend.app.llm.provider import get_provider
 from backend.app.rag.embeddings import Embedder
 from backend.app.rag.retriever import Retriever
+from backend.app.security.check_permissions import PermissionsAuditError, require_secure_permissions
+from backend.app.security.audit import AuditLog
 
 
 def main():
@@ -19,7 +21,18 @@ def main():
     parser.add_argument("--debug", action="store_true", help="Afficher SQL validé, sources, étapes et erreurs")
     args = parser.parse_args()
     engine = get_engine()
+    audit = None
     try:
+        try:
+            require_secure_permissions(engine)
+        except PermissionsAuditError as exc:
+            raise SystemExit(str(exc)) from None
+        except Exception as exc:
+            raise SystemExit(f"Audit PostgreSQL indisponible ({type(exc).__name__})") from None
+        try:
+            audit = AuditLog()
+        except OSError:
+            print('Avertissement : journal local indisponible.')
         provider = get_provider()
         graph = build_graph(engine, provider, describe_schema(engine), Retriever(engine, Embedder()),
                             GeminiConversation(provider), synthesize=args.synthesize)
@@ -27,15 +40,18 @@ def main():
 
         def run(question):
             start = perf_counter()
-            state = run_turn(graph, question, thread_id)
+            state = run_turn(graph, question, thread_id, audit=audit)
             result = state["result"]
             print("\nAssistant :", state["answer"])
+            if state.get("audit_written") is False:
+                print("Avertissement : cet échange n’a pas été journalisé.")
             if result.get("outcome") == "executed":
                 # Exact SQL data is authoritative, even if optional wording is model-generated.
                 print("Résultat SQL :", json.dumps({"columns": result["columns"], "rows": result["rows"],
                                                    "truncated": result["truncated"]}, ensure_ascii=False))
             if args.debug:
-                debug = {"resolved_question": state["resolved_question"], "steps": state["steps"],
+                debug = {"request_id": state["request_id"], "audit_written": state.get("audit_written"),
+                         "resolved_question": state["resolved_question"], "steps": state["steps"],
                          "status": result.get("status"), "outcome": result.get("outcome"),
                          "sql": result.get("sql"), "sources": [h["id"] for h in state["retrieval"]],
                          "retrieval_s": state["retrieval_s"], "answer_mode": state["answer_mode"],
@@ -61,6 +77,8 @@ def main():
                 elif question:
                     run(question)
     finally:
+        if audit is not None:
+            audit.close()
         engine.dispose()
 
 
