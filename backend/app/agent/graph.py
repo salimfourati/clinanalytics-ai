@@ -15,6 +15,11 @@ from backend.app.config import MAX_QUESTION_LENGTH
 from backend.app.rag.pipeline import augment_schema
 from backend.app.rag.retriever import Hit
 from backend.app.text_to_sql import analyze
+from backend.app.agent.narrative import (
+    build_facts,
+    fallback_facts,
+    render_facts,
+)
 
 MARKER = "[[VALUE]]"
 
@@ -65,7 +70,7 @@ def _scalar_aggregate(result):
     return value_text
 
 
-def build_graph(engine, provider, schema, retriever, conversation, *, synthesize=False, checkpointer=None, analytics_fn=None):
+def build_graph(engine, provider, schema, retriever, conversation, *, synthesize=False, checkpointer=None, analytics_fn=None,grounded_synthesis=False):
     """Dependency-injected for offline tests; use a dedicated reader in the real CLI."""
     saver = checkpointer if checkpointer is not None else InMemorySaver()
 
@@ -132,6 +137,19 @@ def build_graph(engine, provider, schema, retriever, conversation, *, synthesize
         result = state["result"]
         outcome = result.get("outcome")
         if outcome == "executed":
+            if grounded_synthesis:
+                facts = build_facts(
+                    result,
+                    state.get("analytics") or {},
+                )
+
+                if facts:
+                    return {
+                        "answer": fallback_facts(facts),
+                        "answer_mode": "grounded_fallback",
+                        **_trace(state, "respond"),
+                    }
+
             answer = result["answer"]
         elif outcome == "not_executed":
             answer = result.get("explanation", "La demande n'a pas été exécutée.")
@@ -147,6 +165,30 @@ def build_graph(engine, provider, schema, retriever, conversation, *, synthesize
 
     def synthesize_answer(state):
         update = {"model_calls": state["model_calls"] + 1, **_trace(state, "synthesize")}
+        # Nouvelle synthèse des résultats agrégés
+        if grounded_synthesis:
+            try:
+                facts = build_facts(
+                    state["result"],
+                    state.get("analytics") or {},
+                )
+
+                raw = conversation.synthesize_facts(
+                    state["resolved_question"],
+                    facts,
+                )
+
+                template = Narrative.model_validate(raw).template.strip()
+
+                update.update(
+                    answer=render_facts(template, facts),
+                    answer_mode="llm_grounded",
+                )
+
+            except Exception as exc:
+                update["synthesis_error"] = type(exc).__name__
+
+            return update
         value = _scalar_aggregate(state["result"])
         try:
             raw = conversation.synthesize(state["resolved_question"],
@@ -193,11 +235,32 @@ def build_graph(engine, provider, schema, retriever, conversation, *, synthesize
         workflow.add_edge("analyze_data", "respond")
     else:
         workflow.add_edge("text_to_sql", "respond")
-    workflow.add_conditional_edges("respond", lambda s: "synthesize" if synthesize and
-                                   _scalar_aggregate(s["result"]) is not None else "remember",
-                                   {"synthesize": "synthesize", "remember": "remember"})
+    def route_response(state):
+        if grounded_synthesis:
+            return (
+                "synthesize"
+                if state.get("answer_mode") == "grounded_fallback"
+                else "remember"
+            )
+
+        return (
+            "synthesize"
+            if synthesize and _scalar_aggregate(state["result"]) is not None
+            else "remember"
+        )
+
+    workflow.add_conditional_edges(
+        "respond",
+        route_response,
+        {
+            "synthesize": "synthesize",
+            "remember": "remember",
+        },
+    )
+
     workflow.add_edge("synthesize", "remember")
     workflow.add_edge("remember", END)
+
     return workflow.compile(checkpointer=saver)
 
 
@@ -206,27 +269,31 @@ def new_thread():
 
 
 def run_turn(graph, question, thread_id, *, audit=None):
-    """Thread ID controls checkpoint isolation. A new ID starts a new conversation."""
-    if not isinstance(question, str):
-        raise TypeError("Question must be a string")
-    if not isinstance(thread_id, str) or not thread_id.strip() or len(thread_id) > 128:
-        raise ValueError("Invalid thread ID")
-    request_id = new_thread()
-    start = perf_counter()
-    try:
-        state = graph.invoke({"user_question": question},
-                             config={"configurable": {"thread_id": thread_id}, "recursion_limit": 15})
-    except Exception as exc:
-        state = {"resolved_question": question, "result": {"outcome": "workflow_error", **_safe_error(exc)},
-                 "answer": "Le workflow a échoué. Aucun résultat fiable.",
-                 "answer_mode": "deterministic", "steps": [], "retrieval": [],
-                 "retrieval_s": 0.0, "model_calls": None, "synthesis_error": "", "analytics": {}}
-    state["request_id"] = request_id
-    if audit is not None:
+        """Thread ID controls checkpoint isolation. A new ID starts a new conversation."""
+        if not isinstance(question, str):
+            raise TypeError("Question must be a string")
+        if not isinstance(thread_id, str) or not thread_id.strip() or len(thread_id) > 128:
+            raise ValueError("Invalid thread ID")
+        request_id = new_thread()
+        start = perf_counter()
         try:
-            audit.record(state, request_id, thread_id, perf_counter()-start)
-            state["audit_written"] = True
-        except Exception:
-            # Logging failure is visible but never causes SQL or LLM to run again.
-            state["audit_written"] = False
-    return state
+            state = graph.invoke({"user_question": question},
+                                config={"configurable": {"thread_id": thread_id}, "recursion_limit": 15})
+        except Exception as exc:
+            import os
+            import traceback
+            if os.getenv("CLINANALYTICS_DEBUG") == "1":
+                traceback.print_exc()
+            state = {"resolved_question": question, "result": {"outcome": "workflow_error", **_safe_error(exc)},
+                    "answer": "Le workflow a échoué. Aucun résultat fiable.",
+                    "answer_mode": "deterministic", "steps": [], "retrieval": [],
+                    "retrieval_s": 0.0, "model_calls": None, "synthesis_error": "", "analytics": {}}
+        state["request_id"] = request_id
+        if audit is not None:
+            try:
+                audit.record(state, request_id, thread_id, perf_counter()-start)
+                state["audit_written"] = True
+            except Exception:
+                # Logging failure is visible but never causes SQL or LLM to run again.
+                state["audit_written"] = False
+        return state

@@ -46,7 +46,7 @@ def main():
             except ImportError:
                 raise SystemExit("Installer backend/requirements-analytics.txt.") from None
         graph = build_graph(engine, sql_provider, describe_schema(engine), Retriever(engine, Embedder()),
-                            GeminiConversation(provider), synthesize=args.synthesize, analytics_fn=analytics_fn)
+                            GeminiConversation(provider), grounded_synthesis=args.synthesize, analytics_fn=analytics_fn)
         thread_id = new_thread()
 
         def run(question):

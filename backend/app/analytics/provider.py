@@ -1,4 +1,5 @@
 """Analytics-aware schema for the same Gemini SQL generation call."""
+from pydantic import ValidationError
 from backend.app.analytics.models import AnalyticsQueryPlan
 
 ANALYTICS_INSTRUCTIONS = """
@@ -10,6 +11,18 @@ column aliases in the plans. Unanswerable/ambiguous/unsupported: method=none,
 chart.kind=none, empty SQL. No calculations of final results in the explanation.
 
 For ordinary counts, means, sums and grouped SQL results, use method=none.
+A grouped count is NOT a group_summary: SQL already computes the requested
+values. The presence of GROUP BY or a chart does not request Python statistics.
+Example: "Nombre de patients par sexe" ->
+SQL: SELECT gender, COUNT(DISTINCT patient_id) AS patient_count
+     FROM clinical.patients GROUP BY gender
+statistics: {"method": "none"}
+chart: {"kind": "bar", "x_column": "gender", "y_column": "patient_count"}
+A scalar count uses statistics.method=none and chart.kind=none.
+Use group_summary only when per-entity rows and a descriptive comparison
+(such as group means, medians or dispersion) are explicitly requested.
+For any non-none method, provide actual selected value_column and grain_column;
+do not fabricate IDs or columns merely to satisfy the schema.
 For a categorical comparison or grouped SQL time series use chart.kind=bar
 or line with the actual x/y aliases (or auto for an unambiguous grouped two-
 column result). Date extraction, casts and date_trunc are not allowed by the
@@ -64,24 +77,63 @@ class AnalyticsProvider:
         self.name, self.model = provider.name, provider.model
         self.last_usage = {}
 
-    def generate(self, system, question):
+    def _request(self, instruction, question):
         from google.genai import types
-        self.last_usage = {}
-        response = self.provider.client.models.generate_content(
+        return self.provider.client.models.generate_content(
             model=self.model, contents=question,
             config=types.GenerateContentConfig(
-                system_instruction=system + "\n\n" + ANALYTICS_INSTRUCTIONS,
+                system_instruction=instruction,
                 response_mime_type="application/json",
                 response_schema=AnalyticsQueryPlan,
                 temperature=0,
             ),
         )
+
+    def _record_usage(self, response):
         usage = response.usage_metadata
-        self.last_usage = {
+        current = {
             "input_tokens": getattr(usage, "prompt_token_count", None),
             "output_tokens": getattr(usage, "candidates_token_count", None),
             "total_tokens": getattr(usage, "total_token_count", None),
         }
-        if not response.text:
-            raise RuntimeError("Empty or blocked model response")
-        return AnalyticsQueryPlan.model_validate_json(response.text)
+        if not self.last_usage:
+            self.last_usage = current
+        else:
+            self.last_usage = {
+                key: self.last_usage[key] + value
+                if self.last_usage[key] is not None and value is not None
+                else None
+                for key, value in current.items()
+            }
+
+    def generate(self, system, question):
+        self.last_usage = {}
+        base_instruction = system + "\n\n" + ANALYTICS_INSTRUCTIONS
+        instruction = base_instruction
+        for attempt in range(2):
+            response = self._request(instruction, question)
+            self._record_usage(response)
+            if not response.text:
+                raise RuntimeError("Empty or blocked model response")
+            try:
+                return AnalyticsQueryPlan.model_validate_json(response.text)
+            except ValidationError as exc:
+                if attempt == 1:
+                    raise
+                # Do not replay raw model output or invalid input values.
+                issues = "; ".join(
+                    f"{'.'.join(map(str, err['loc'])) or 'plan'}: {err['msg']}"
+                    for err in exc.errors(
+                        include_input=False, include_context=False, include_url=False
+                    )
+                )
+                instruction = (
+                    base_instruction
+                    + "\n\nCORRECTIVE ATTEMPT: The previous response failed validation: "
+                    + issues
+                    + ". Generate a new valid structured plan for the original question. "
+                    + "For ordinary SQL counts and grouped aggregates, statistics.method "
+                    + "must be none. For genuine statistics, provide the required real "
+                    + "aliases and grain, or abstain/clarify when unsupported or ambiguous. "
+                    + "Never invent data or bypass SQL or clinical safety rules."
+                )

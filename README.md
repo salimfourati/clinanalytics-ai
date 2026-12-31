@@ -4,20 +4,23 @@
 
 ClinAnalytics AI est un projet personnel d'analyse conversationnelle de données de santé synthétiques. Il vise à permettre l'interrogation d'une base clinique en langage naturel, avec des réponses calculées, des requêtes SQL vérifiables, des analyses statistiques et des visualisations interactives.
 
-**État du projet (27 décembre 2026) :** ingestion FHIR R4, Text-to-SQL, RAG, agent conversationnel LangGraph, sécurité renforcée et module statistique avec visualisations interactives opérationnels. **132/132 tests réussis**, **21/21 contrôles des permissions PostgreSQL validés** et **95 % d'exactitude** lors de l'évaluation historique de la baseline Text-to-SQL sur 20 cas. L'évaluation comparative complète du RAG reste à finaliser.
+**État du projet (30 décembre 2026) :** les phases 1 à 7 sont implémentées, avec interface conversationnelle React, API FastAPI et synthèse des résultats agrégés encadrée par le backend. Une interrogation locale de la répartition des patients par genre a été vérifiée. La baseline Text-to-SQL historique atteint **95 % d'exactitude** sur 20 cas ; l'audit PostgreSQL de phase 5 a validé **21/21 contrôles**. La validation finale et le benchmark comparatif complet restent à réaliser.
 
 ## Fonctionnalités
 
 | Disponible | En développement |
 |---|---|
-| Import de Bundles FHIR R4 vers PostgreSQL | API FastAPI et interface React |
-| Validation et contrôle qualité des données | Benchmark comparatif final |
+| Import de Bundles FHIR R4 vers PostgreSQL | Évaluation comparative finale |
+| Validation et contrôle qualité des données | |
 | Génération et exécution contrôlée de SQL en langage naturel | |
 | Évaluation fonctionnelle du Text-to-SQL | |
 | Couche sémantique RAG | |
 | Agent LangGraph et mémoire conversationnelle | |
 | Sécurité SQL, résilience Gemini et journalisation locale | |
 | Statistiques descriptives, corrélations et visualisations interactives | |
+| API REST FastAPI, interface React et sessions conversationnelles | |
+| Synthèse encadrée des résultats agrégés avec repli déterministe | |
+| Tableau paginé, export CSV et traçabilité de l'analyse | |
 
 Le projet ne traite que des données synthétiques et n'a pas vocation à fournir des diagnostics, des recommandations thérapeutiques ou un service clinique en production. Il ne constitue pas un serveur FHIR.
 
@@ -30,10 +33,12 @@ flowchart TD
     K[Corpus de connaissances cliniques] --> EMB[Embeddings multilingues]
     EMB --> KD[(PostgreSQL 16 : knowledge + pgvector)]
 
-    INIT[Démarrage de la CLI] --> AUTH[Audit des droits PostgreSQL]
+    INIT[Démarrage de la CLI ou de FastAPI] --> AUTH[Audit des droits PostgreSQL]
     AUTH -- Conforme --> Q[Question en langage naturel]
+    AUTH -- Non conforme --> STOP[Arrêt de l'initialisation]
+    UI[Interface React / TypeScript] -- HTTP / JSON --> API[FastAPI : sessions et API REST]
+    API --> Q
     Q --> CT
-    AUTH -- Non conforme --> STOP[Arrêt de la CLI]
     M[(Mémoire conversationnelle en RAM)] -. Historique .-> CT
 
     subgraph AG[Orchestration LangGraph]
@@ -59,9 +64,14 @@ flowchart TD
         STAT --> CHART[Plotly : visualisation si pertinente]
         CHART --> RESP
         ANA -- Non --> RESP
-        RESP -- Synthèse facultative --> SYN[Reformulation Gemini]
-        RESP -- Sinon --> H[Mémorisation du tour utile]
-        SYN --> H
+        RESP -- Résultat agrégé éligible --> FACT[Faits calculés et réponse de secours]
+        FACT --> SYN[Gemini : gabarit avec marqueurs]
+        SYN --> CHECK{Gabarit valide ?}
+        CHECK -- Oui --> OUT[Insertion des faits exacts]
+        CHECK -- Non ou erreur --> OUT2[Réponse déterministe]
+        OUT --> H[Mémorisation du tour utile]
+        OUT2 --> H
+        RESP -- Non éligible ou synthèse désactivée --> H
     end
 
     KD --> RET
@@ -69,20 +79,23 @@ flowchart TD
     DB --> RES
     H --> M
     H --> LOG[(Journal d'audit JSONL local)]
+    H --> PAY[Réponse structurée : texte, résultats, graphique, trace]
+    PAY --> API
+    API -- JSON --> UI
 ```
 
-**Implémenté :** ETL FHIR, Text-to-SQL, couche RAG fondée sur `pgvector`, orchestration conversationnelle avec LangGraph, sécurité renforcée et module analytique déterministe avec visualisations interactives. Le RAG exploite les connaissances du schéma et les définitions métier ; les dossiers patients ne sont pas vectorisés. **Prochaine étape :** API FastAPI et interface React/TypeScript.
+**Implémenté :** ETL FHIR, Text-to-SQL, RAG avec `pgvector`, LangGraph, contrôles SQL, statistiques déterministes et interface web locale. Le RAG exploite les connaissances du schéma et les définitions métier ; les dossiers patients ne sont pas vectorisés. La synthèse repose sur les résultats calculés, sans confier les calculs au LLM. **Prochaine étape :** validation comparative, documentation finale et livraison.
 
 ### Stack technique
 
 - **Données :** FHIR R4, Python 3.12, PostgreSQL 16, psycopg 3, Docker Compose.
 - **IA et requêtes :** Gemini (`gemini-3.1-flash-lite`), `google-genai`, Pydantic, SQLAlchemy Core, SQLGlot.
 - **RAG :** pgvector, Sentence Transformers, `intfloat/multilingual-e5-small`, PyYAML.
-- **Tests :** Pytest, jeux d'évaluation de 20 cas (Text-to-SQL) et 30 cas (comparaison Baseline/RAG).
+- **Tests :** Pytest, tests frontend Node.js, jeux d'évaluation de 20 cas (Text-to-SQL) et 30 cas (comparaison Baseline/RAG).
 - **Orchestration :** LangGraph, `InMemorySaver` pour la mémoire conversationnelle.
 - **Sécurité et traçabilité :** permissions PostgreSQL, validation structurelle SQLGlot, retry borné Gemini et journal JSONL avec rotation.
 - **Analyse statistique et visualisation :** Pandas, NumPy, SciPy et Plotly.
-- **À venir :** FastAPI, React et TypeScript.
+- **API et interface :** FastAPI, Uvicorn, React, TypeScript, Vite et Plotly.js.
 
 ## Résultats
 
@@ -143,7 +156,7 @@ Le modèle génère un `QueryPlan` structuré. Les questions non répondables d�
 - Reformulation facultative des résultats SQL par le LLM.
 - Validation fonctionnelle : 65/65 tests unitaires réussis (49 précédents et 16 nouveaux).
 
-**Limites :** la mémoire conversationnelle exploite les quatre derniers tours utiles et disparaît au redémarrage. La synthèse par Gemini est facultative et limitée aux agrégats numériques scalaires ; le résultat SQL exact reste la référence.
+**Limites :** la mémoire conversationnelle exploite les quatre derniers tours utiles et disparaît au redémarrage. En phase 4, la synthèse Gemini était facultative et limitée aux agrégats numériques scalaires ; la phase 7 étend ce mécanisme aux résultats agrégés éligibles et aux résumés statistiques. Le résultat calculé reste la référence.
 
 ### Sécurité, fiabilité et traçabilité — Phase 5
 
@@ -172,7 +185,7 @@ Le mode analytique étend le plan généré par Gemini avec `AnalyticsQueryPlan`
 - Corrélations descriptives de Pearson et Spearman.
 - Sélection automatique du graphique selon les données : barres, courbes, histogrammes, nuages de points et boxplots.
 - Contrôles des unités, de la granularité, des valeurs manquantes et des résultats tronqués.
-- Export HTML interactif local et représentation JSON des figures Plotly, réutilisable par la future interface.
+- Export HTML interactif local et représentation JSON des figures Plotly, réutilisée par l'interface React.
 
 | Contrôle | Résultat |
 |---|---:|
@@ -182,9 +195,26 @@ Le mode analytique étend le plan généré par Gemini avec `AnalyticsQueryPlan`
 
 **Limites :** les analyses sur des résultats tronqués sont bloquées ; les statistiques individuelles nécessitent une granularité unique et des unités homogènes. Les corrélations ne constituent ni des tests d'hypothèse ni des conclusions cliniques. La sélection automatique des visualisations et la qualité sémantique des requêtes restent à évaluer de manière systématique sur des questions réelles du jeu synthétique.
 
+### API, interface conversationnelle et synthèse — Phase 7
+
+- API REST FastAPI avec modèles Pydantic et documentation OpenAPI.
+- Interface React/TypeScript, conversation multi-tours, graphiques interactifs si pertinents, tableau paginé, export CSV et SQL validé accessible.
+- Sessions isolées en mémoire, expiration et limites de concurrence et de nombre de tours.
+- Synthèse encadrée : préparation locale des faits agrégés, formulation par Gemini au moyen de marqueurs, validation du gabarit puis insertion des faits exacts. En cas d'échec de la synthèse, une réponse déterministe est conservée.
+- Une réponse invalide au niveau du plan analytique bénéficie d'une tentative de correction supplémentaire au maximum ; la validation Pydantic et les protections SQL restent obligatoires.
+
+| Contrôle | Résultat |
+|---|---|
+| Backend — livraison initiale de la phase 7 | 159/159 tests sur pipeline simulé |
+| Frontend — livraison initiale | 4/4 tests et compilation réussie |
+| Répartition des patients par genre | Vérifiée manuellement sur l'application locale |
+| Régressions après les corrections | Tests ciblés sur copie de développement réussis ; suite locale complète à confirmer |
+
+**Limites :** synthèse uniquement pour les agrégats scalaires compatibles, certaines comparaisons simples (au plus six catégories) et les résumés statistiques validés. Les valeurs individuelles ne sont pas envoyées pour la synthèse ; les questions restent transmises au fournisseur LLM. Les gabarits sont volontairement contraints, et aucun chiffre supplémentaire n'est généré par Gemini. La synthèse peut nécessiter un appel LLM additionnel, avec latence et consommation de quota associées. Le projet reste un prototype local sur données synthétiques.
+
 ## Installation locale
 
-**Prérequis :** Python 3.12, Docker Desktop avec Docker Compose, Git et un export Synthea FHIR R4. Les commandes suivantes s'exécutent depuis la racine du dépôt dans **Windows PowerShell**.
+**Prérequis :** Python 3.12, Docker Desktop avec Docker Compose, Git, un export Synthea FHIR R4 et, pour l'interface web, Node.js 22.12+ (ou Node.js 24 LTS) avec npm. Les commandes suivantes s'exécutent depuis la racine du dépôt dans **Windows PowerShell**.
 
 ### 1. Configurer Python et PostgreSQL
 
@@ -276,7 +306,7 @@ python -m pip install -r backend/requirements-agent.txt
 python -m backend.app.agent.cli --debug
 ```
 
-Pour activer la reformulation facultative par Gemini :
+Pour activer la synthèse encadrée par Gemini (étendue en phase 7) :
 
 ```powershell
 python -m backend.app.agent.cli --synthesize --debug
@@ -319,6 +349,40 @@ if ($chart) { Invoke-Item $chart.FullName }
 
 Voir le [guide de la Phase 6](docs/phase6_analytics.md).
 
+### 9. Lancer l'application web
+
+Une fois PostgreSQL démarré, les ressources FHIR importées, les permissions vérifiées et le RAG indexé :
+
+**Terminal 1 — backend, à la racine, environnement Python activé :**
+
+```powershell
+python -m pip install -r backend/requirements-api.txt
+python -m backend.app.security.check_permissions
+python -m uvicorn backend.app.api.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir backend
+```
+
+Documentation de l'API : http://127.0.0.1:8000/docs.
+
+**Terminal 2 — frontend :**
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Ouvrir http://127.0.0.1:5173. React communique avec FastAPI par HTTP via le proxy Vite. La clé Gemini et les identifiants PostgreSQL restent côté backend.
+
+Pour tester et compiler le frontend :
+
+```powershell
+npm test
+npm run build
+cd ..
+```
+
+Le frontend compilé peut aussi être servi par FastAPI sur le seul port 8000 (sans Vite). Voir le [guide de la Phase 7](docs/phase7_api_ui.md) pour les détails, le diagnostic et la validation.
+
 Pour arrêter PostgreSQL sans effacer les données :
 
 ```powershell
@@ -331,8 +395,9 @@ Ne pas ajouter `-v` si les données doivent être conservées.
 
 ```text
 clinanalytics-ai/
-├── backend/              # Text-to-SQL, RAG, agent, sécurité et analyses
-├── evaluation/           # Évaluations Text-to-SQL et RAG
+├── backend/              # Text-to-SQL, RAG, agent, sécurité, analyses, API
+├── frontend/             # React, TypeScript, Vite et Plotly.js
+├── evaluation/           # Évaluations et test navigateur
 ├── knowledge/            # Corpus de connaissances cliniques
 ├── data/
 │   ├── ingestion/        # Parsing, mapping, validation et import FHIR
@@ -349,13 +414,13 @@ clinanalytics-ai/
 
 | Phase | État |
 |---|---|
-| 1. FHIR Data Engineering | ETL validé ; documentation et réimportation à finaliser |
-| 2. Text-to-SQL | Baseline évaluée ; clôture GitHub à effectuer |
+| 1. FHIR Data Engineering | ETL et documentation validés |
+| 2. Text-to-SQL | Baseline évaluée |
 | 3. RAG et couche sémantique | Fonctionnel ; évaluation comparative complète à finaliser |
 | 4. Agent LangGraph | Validée ; mémoire conversationnelle opérationnelle |
 | 5. Sécurité, fiabilité et traçabilité renforcées | Validée ; 96 tests et 21 contrôles des permissions réussis |
 | 6. Statistiques et visualisations | Validée fonctionnellement ; 132 tests cumulés réussis |
-| 7. API FastAPI et interface React | À faire |
+| 7. API FastAPI et interface React | Implémentée ; synthèse et parcours web vérifiés, régression finale à confirmer |
 | 8. Benchmark comparatif et livraison | À faire |
 
 ## Documentation
@@ -368,9 +433,10 @@ clinanalytics-ai/
 - [Agent LangGraph et mémoire conversationnelle](docs/phase4_agent.md)
 - [Sécurité, fiabilité et traçabilité](docs/phase5_security.md)
 - [Statistiques et visualisations](docs/phase6_analytics.md)
+- [API FastAPI, interface React et synthèse](docs/phase7_api_ui.md)
 
 ## Sécurité et limites
 
-L'import local utilise un compte administrateur, **distinct** du rôle `clinanalytics_reader` réservé à l'analyse. Le pipeline, y compris l'agent LangGraph, applique une validation SQL renforcée, des transactions en lecture seule et des limites d'exécution. La CLI vérifie les permissions au démarrage et journalise les métadonnées des analyses sans enregistrer les prompts ni les résultats SQL. Le journal local n'est ni chiffré ni inviolable. Les fichiers de visualisation peuvent contenir des valeurs individuelles synthétiques et restent locaux. Les secrets, données brutes, graphiques générés et résultats locaux ne doivent pas être publiés.
+L'import local utilise un compte administrateur, **distinct** du rôle `clinanalytics_reader` réservé à l'analyse. Le pipeline, y compris l'agent LangGraph, applique une validation SQL renforcée, des transactions en lecture seule et des limites d'exécution. La CLI et le backend web vérifient les permissions au démarrage et journalisent les métadonnées des analyses sans enregistrer les prompts ni les résultats SQL dans le journal d'audit. Les tracebacks détaillés sont réservés au diagnostic local et ne doivent pas être exposés au navigateur ni publiés. Le journal local n'est ni chiffré ni inviolable. Les fichiers de visualisation peuvent contenir des valeurs individuelles synthétiques et restent locaux. Les secrets, données brutes, graphiques générés et résultats locaux ne doivent pas être publiés.
 
 Le modèle relationnel est un sous-ensemble de FHIR adapté à ce projet. Les résultats sont obtenus sur des données synthétiques et ne sont pas validés pour un usage clinique.
