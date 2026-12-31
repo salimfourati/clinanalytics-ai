@@ -1,5 +1,5 @@
 """Contrats structurés des échanges du workflow conversationnel."""
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 from pydantic import BaseModel, Field, model_validator
 
 from backend.app.config import MAX_QUESTION_LENGTH
@@ -22,17 +22,22 @@ class Resolution(BaseModel):
 
 
 class Narrative(BaseModel):
-    template: str = Field(max_length=350, description="Sentence with exactly one [[VALUE]] placeholder")
+    template: str = Field(
+        max_length=350,
+        description="Response template using exactly the markers specified in the instructions."
+    )
 
 
 class Turn(TypedDict):
     question: str
     status: str
     clarification: str
+    context_question: NotRequired[str]
 
 
 class AgentState(TypedDict, total=False):
     user_question: str
+    text_only: bool
     resolved_question: str
     history: list[Turn]
     retrieval: list[dict]
@@ -44,3 +49,11 @@ class AgentState(TypedDict, total=False):
     synthesis_error: str
     model_calls: int
     steps: list[str]
+
+
+class FactNarrative(BaseModel):
+    template: str = Field(max_length=700, description="Natural narrative with the supplied factual placeholders, each used exactly once")
+
+
+class NarrativeReview(BaseModel):
+    accepted: bool = Field(strict=True, description="True only if every claim is supported by the supplied facts")

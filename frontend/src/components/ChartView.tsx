@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChartNoAxesCombined, Info, LoaderCircle } from 'lucide-react';
+import { Info, LoaderCircle } from 'lucide-react';
 import type { Chart } from '../types';
 
 export default function ChartView({ chart }: { chart: Chart }) {
@@ -58,11 +58,10 @@ export default function ChartView({ chart }: { chart: Chart }) {
   return (
     <section className="chart-card" aria-label={chart.title}>
       <div className="chart-heading">
-        <ChartNoAxesCombined size={19} aria-hidden="true" />
         <h3>{chart.title}</h3>
       </div>
       {loading && <p className="chart-loading"><LoaderCircle size={15} className="spin" /> Chargement du graphique…</p>}
-      {error && <p className="notice"><Info size={16} /> Graphique indisponible. Les données restent consultables dans le tableau.</p>}
+      {error && <p className="notice"><Info size={16} /> Graphique indisponible. Consultez le tableau.</p>}
       <div ref={container} className="plot-area" aria-label={chart.title} style={error ? { display: 'none' } : undefined} />
       {chart.scope_notice && <div className="notice"><Info size={16} /><span>{chart.scope_notice}</span></div>}
     </section>

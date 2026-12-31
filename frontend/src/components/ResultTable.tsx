@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Download, ChevronLeft, ChevronRight, Table2 } from 'lucide-react';
 import type { SqlResult } from '../types';
-import { formatCell, label, saveCsv } from '../format';
+import { formatDisplayCell, label, saveCsv } from '../format';
 
 const PAGE_SIZE = 10;
 export default function ResultTable({ result, defaultOpen }: { result: SqlResult; defaultOpen: boolean }) {
@@ -10,14 +10,13 @@ export default function ResultTable({ result, defaultOpen }: { result: SqlResult
   const slice = result.rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   return (
     <details className="detail-panel" open={defaultOpen}>
-      <summary><Table2 size={17} /><span>Données</span><span className="detail-count">{result.returned_count} ligne{result.returned_count !== 1 ? 's' : ''}</span></summary>
+      <summary><Table2 size={17} /><span>Tableau des résultats</span><span className="detail-count">{result.returned_count} ligne{result.returned_count !== 1 ? 's' : ''}</span></summary>
       <div className="detail-body">
-        {result.truncated && <p className="notice">Affichage limité aux {result.returned_count} premières lignes. Ce résultat n’est pas exhaustif.</p>}
-        {result.rows.length === 0 ? <p className="muted">Aucune ligne retournée.</p> : <>
+        {result.rows.length === 0 ? <p className="muted">Aucun résultat.</p> : <>
           <div className="table-scroll" tabIndex={0} aria-label="Résultats tabulaires">
             <table>
-              <thead><tr>{result.columns.map((c, i) => <th key={i} scope="col" title={c}>{label(c)}</th>)}</tr></thead>
-              <tbody>{slice.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j} title={formatCell(cell)}>{formatCell(cell)}</td>)}</tr>)}</tbody>
+              <thead><tr>{result.columns.map((c, i) => <th key={i} scope="col">{label(c)}</th>)}</tr></thead>
+              <tbody>{slice.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j} title={formatDisplayCell(cell, result.columns[j])}>{formatDisplayCell(cell, result.columns[j])}</td>)}</tr>)}</tbody>
             </table>
           </div>
           <div className="table-footer">
@@ -27,7 +26,7 @@ export default function ResultTable({ result, defaultOpen }: { result: SqlResult
               <span>{page + 1}/{pages}</span>
               <button type="button" className="icon-btn" aria-label="Page suivante" disabled={page + 1 === pages} onClick={() => setPage(p => p + 1)}><ChevronRight size={17} /></button>
             </div>
-            <button type="button" onClick={() => saveCsv(result)} className="secondary-btn"><Download size={15} /> CSV</button>
+            <button type="button" onClick={() => saveCsv(result)} className="secondary-btn"><Download size={15} /> Exporter CSV</button>
           </div>
         </>}
       </div>

@@ -10,7 +10,7 @@ from sqlglot import exp
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
-from backend.app.agent.models import AgentState, HISTORY_LIMIT, Resolution, Narrative
+from backend.app.agent.models import AgentState, HISTORY_LIMIT, Resolution, Narrative, FactNarrative, NarrativeReview
 from backend.app.config import MAX_QUESTION_LENGTH
 from backend.app.rag.pipeline import augment_schema
 from backend.app.rag.retriever import Hit
@@ -19,6 +19,9 @@ from backend.app.agent.narrative import (
     build_facts,
     fallback_facts,
     render_facts,
+    render_flexible_facts,
+    is_text_request,
+    local_result_answer,
 )
 
 MARKER = "[[VALUE]]"
@@ -81,11 +84,27 @@ def build_graph(engine, provider, schema, retriever, conversation, *, synthesize
             "resolved_question": question, "history": history,
             "retrieval": [], "retrieval_s": 0.0, "result": {}, "analytics": {},
             "answer": "", "answer_mode": "", "synthesis_error": "",
-            "model_calls": 0, "steps": ["contextualize"],
+            "model_calls": 0, "steps": ["contextualize"], "text_only": False,
         }
         if not question or len(question) > MAX_QUESTION_LENGTH:
             update["result"] = {"outcome": "not_executed", "status": "unsupported",
                                 "explanation": "La question est vide ou trop longue."}
+            return update
+        if is_text_request(question):
+            update["text_only"] = True
+            previous = state.get("result") or {}
+            if (previous.get("outcome") == "executed" and history
+                    and history[-1].get("status") == "answerable"
+                    and history[-1].get("question") == state.get("resolved_question")):
+                update.update(
+                    resolved_question=state.get("resolved_question") or question,
+                    result=previous,
+                    analytics=state.get("analytics") or {},
+                    steps=["contextualize", "reuse_result"],
+                )
+            else:
+                update["result"] = {"outcome": "not_executed", "status": "ambiguous",
+                                    "explanation": "Aucun résultat précédent à reformuler. Posez une question sur les données."}
             return update
         # No rewrite LLM call for the first turn.
         if not history:
@@ -97,7 +116,7 @@ def build_graph(engine, provider, schema, retriever, conversation, *, synthesize
                 update["resolved_question"] = resolved.question.strip()
             else:
                 update["result"] = {"outcome": "not_executed", "status": "ambiguous",
-                                    "explanation": resolved.clarification.strip()}
+                                    "stage": "contextualization", "explanation": resolved.clarification.strip()}
         except Exception as exc:
             update["result"] = {"outcome": "model_error", "stage": "contextualization", **_safe_error(exc)}
         return update
@@ -150,7 +169,7 @@ def build_graph(engine, provider, schema, retriever, conversation, *, synthesize
                         **_trace(state, "respond"),
                     }
 
-            answer = result["answer"]
+            answer = local_result_answer(result) if grounded_synthesis else result["answer"]
         elif outcome == "not_executed":
             answer = result.get("explanation", "La demande n'a pas été exécutée.")
         else:
@@ -178,12 +197,21 @@ def build_graph(engine, provider, schema, retriever, conversation, *, synthesize
                     facts,
                 )
 
-                template = Narrative.model_validate(raw).template.strip()
+                template = FactNarrative.model_validate(raw).template.strip()
 
-                update.update(
-                    answer=render_facts(template, facts),
-                    answer_mode="llm_grounded",
-                )
+                try:
+                    # Literal joining of complete verified clauses needs no extra call.
+                    answer = render_facts(template, facts)
+                except ValueError:
+                    # Allow natural prose, but review it before displaying it.
+                    answer = render_flexible_facts(template, facts)
+                    update["model_calls"] += 1
+                    review = NarrativeReview.model_validate(
+                        conversation.verify_narrative(state["resolved_question"], facts, answer)
+                    )
+                    if not review.accepted:
+                        raise ValueError("Narrative review rejected")
+                update.update(answer=answer, answer_mode="llm_grounded")
 
             except Exception as exc:
                 update["synthesis_error"] = type(exc).__name__
@@ -210,11 +238,18 @@ def build_graph(engine, provider, schema, retriever, conversation, *, synthesize
         result = state["result"]
         status = result.get("status")
         # Failed/unsupported requests never become the reference for the next turn.
-        if result.get("outcome") == "executed" or (
-            result.get("outcome") == "not_executed" and status == "ambiguous"
+        if not state.get("text_only") and (
+            result.get("outcome") == "executed" or (
+                result.get("outcome") == "not_executed" and status == "ambiguous"
+            )
         ):
-            history.append({"question": state["resolved_question"], "status": status or "answerable",
-                            "clarification": result.get("explanation", "")[:500] if status == "ambiguous" else ""})
+            turn = {"question": state["resolved_question"], "status": status or "answerable",
+                    "clarification": result.get("explanation", "")[:500] if status == "ambiguous" else ""}
+            if status == "ambiguous" and result.get("stage") == "contextualization" and history:
+                # Keep the last analytical anchor across several partial clarification turns.
+                turn["context_question"] = (history[-1].get("context_question")
+                                            or history[-1]["question"])[:MAX_QUESTION_LENGTH]
+            history.append(turn)
         return {"history": history[-HISTORY_LIMIT:], **_trace(state, "remember")}
 
     workflow = StateGraph(AgentState)

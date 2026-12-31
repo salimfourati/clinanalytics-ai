@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { csvText, formatCell, label } from '../src/format.ts';
+import { csvText, formatCell, formatDisplayCell, label } from '../src/format.ts';
 
 test('CSV conserves exact result columns and Unicode', () => {
   const result = { columns: ['gender', 'n'], rows: [['female', 45], ['Échantillon', 67]] };
@@ -20,4 +20,15 @@ test('rendering preserves PostgreSQL decimal strings and handles missing values'
   assert.equal(formatCell('100000000000000000000.123456789'), '100000000000000000000.123456789');
   assert.equal(formatCell(null), '—');
   assert.equal(label('gender'), 'Genre administratif');
+});
+
+
+test('clinical categories are translated only for their column; CSV is unchanged', () => {
+  assert.equal(formatDisplayCell('female', 'gender'), 'Féminin');
+  assert.equal(formatDisplayCell('IMP', 'encounter_class'), 'Hospitalisation');
+  assert.equal(formatDisplayCell('VR', 'encounter_class'), 'À distance');
+  assert.equal(formatDisplayCell('female', 'description'), 'female');
+  assert.equal(formatDisplayCell('unmapped', 'encounter_class'), 'unmapped');
+  assert.equal(formatDisplayCell('constructor', 'gender'), 'constructor');
+  assert.equal(formatDisplayCell('100000000000000000000.123456789', 'n'), '100000000000000000000.123456789');
 });

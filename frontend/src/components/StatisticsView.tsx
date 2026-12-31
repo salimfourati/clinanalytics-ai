@@ -1,4 +1,3 @@
-import { Calculator } from 'lucide-react';
 import { formatStat, label } from '../format';
 import type { JsonValue } from '../types';
 
@@ -15,7 +14,7 @@ export default function StatisticsView({ stats }: { stats: Record<string, JsonVa
   const unit = typeof stats.unit === 'string' ? stats.unit : '';
   const fields = method === 'pearson' || method === 'spearman' ? ['coefficient', 'n_valid', 'n_excluded'] : metrics.filter(m => m in stats);
   return <section className="statistics">
-    <h3><Calculator size={18} />{methodNames[method] || 'Statistiques'}</h3>
+    <h3>{methodNames[method] || 'Statistiques'}</h3>
     {groups.length > 0 ? <div className="table-scroll">
       <table><thead><tr><th>Groupe</th>{metrics.map(k => <th key={k}>{k === 'n' ? 'Effectif' : label(k)}</th>)}</tr></thead>
         <tbody>{groups.map((g, i) => <tr key={i}><td>{formatStat(g.group)}</td>{metrics.map(k => <td key={k}>{formatStat(g[k])}</td>)}</tr>)}</tbody>
@@ -27,8 +26,8 @@ export default function StatisticsView({ stats }: { stats: Record<string, JsonVa
       </div>)}
     </div>}
     {groups.length > 0 && unit && <p className="subtle">Unité des valeurs : {unit}</p>}
-    {typeof stats.n_excluded === 'number' && stats.n_excluded > 0 && <p className="notice">{stats.n_excluded} ligne(s) exclue(s) du calcul.</p>}
+    {typeof stats.n_excluded === 'number' && stats.n_excluded > 0 && <p className="notice">{stats.n_excluded} {stats.n_excluded === 1 ? 'ligne exclue' : 'lignes exclues'} du calcul.</p>}
     {typeof stats.reference_date === 'string' && <p className="subtle">Date de référence : {stats.reference_date}</p>}
-    {Array.isArray(stats.notes) && stats.notes.map((note, i) => <p className="subtle" key={i}>{String(note)}</p>)}
+    {Array.isArray(stats.notes) && stats.notes.map((note, i) => <p className="subtle" key={i}>{String(note) === 'Coefficient descriptif seulement ; ni p-value, ni preuve de causalité, ni conclusion clinique.' ? 'Corrélation descriptive, sans test de significativité ni conclusion causale ou clinique.' : String(note)}</p>)}
   </section>;
 }

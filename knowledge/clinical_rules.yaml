@@ -147,7 +147,11 @@ documents:
       Les timestamps sont lus en UTC. Pour l'année 2020, utiliser une borne inclusive >= '2020-01-01'
       et une borne exclusive < '2021-01-01'. Utiliser encounters.start_at pour le début des rencontres,
       observations.observed_at pour le moment de la mesure. Ne pas déduire une durée d'attente de start_at/end_at.
-      Les fonctions EXTRACT, date_trunc, les CTE et les sous-requêtes ne sont pas autorisées dans ce MVP.
+      EXTRACT est autorisé pour les parties calendaires validées et DATE_TRUNC pour les périodes calendaires
+      sur les vraies colonnes de date/heure. Pour une série mensuelle sur plusieurs années, utiliser DATE_TRUNC('month', ...).
+      Les dates relatives utilisent le calendrier UTC fourni par le backend et des bornes littérales.
+      Sans période demandée, analyser tout l'historique disponible. Ne pas inventer de périodes sans données.
+      Les CTE, sous-requêtes et autres fonctions non autorisées restent interdits.
   - id: unavailable
     title: Données absentes, occupation des lits, coûts, attente, satisfaction
     category: scope
@@ -162,7 +166,9 @@ documents:
     category: rule
     source: 'Convention analytique ClinAnalytics AI v1; Phase 2 QueryPlan'
     content: >-
-      Si la mesure, le groupe, la période nécessaire ou le critère de classement sont indéterminés,
+      Sans groupe, établissement ou période spécifiés, prendre tous les enregistrements correspondant
+      aux critères sur tout l'historique disponible. Un filtre facultatif manquant ne nécessite pas de clarification.
+      Si la mesure, un périmètre indispensable, ou le critère de classement sont indéterminés,
       demander une clarification ciblée (ambiguous). Par exemple pression artérielle sans type,
       meilleure organisation sans indicateur, moyenne sans variable. Si la question est claire mais
       impossible faute de données, unanswerable. Les mutations, secrets, conseils médicaux individuels

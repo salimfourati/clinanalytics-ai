@@ -114,7 +114,7 @@ def test_count_exact_no_chart(setup):
 def test_chart_title_and_output(setup):
     p=ask(setup,new(setup),"Répartition par genre").json()
     chart=p["analytics"]["chart"]
-    assert chart["title"]=="Répartition des patients par genre"
+    assert chart["title"]=="Répartition des patients par genre administratif"
     assert chart["scope_notice"] is None
     assert chart["figure"]["data"][0]["y"]==[45.0,67.0]
     assert chart["figure"]["layout"]["xaxis"]["ticktext"]==["Féminin","Masculin"]
@@ -231,7 +231,7 @@ def test_large_body_rejected(setup):
 def test_titles_no_false_count_label():
     sq="SELECT p.gender, COUNT(e.encounter_id) AS n FROM clinical.patients p JOIN clinical.encounters e ON p.patient_id=e.patient_id GROUP BY p.gender"
     title=chart_title({"kind":"bar","x_column":"gender","y_column":"n"},{},sq)
-    assert title=="Effectif par genre"  # not a false count of distinct patients
+    assert title=="Effectif par genre administratif"  # not a false count of distinct patients
 
 
 def test_startup_failure_is_sanitized():
@@ -268,3 +268,25 @@ def test_unavailable_audit_remains_visible(setup):
         assert p["result"]["rows"]==[[112]] and not p["audit_written"]
     finally:
         setup.runtime.audit=original
+
+
+def test_grounded_answer_without_generic_intro():
+    from backend.app.api.presentation import natural_answer
+
+    state = {"answer_mode": "llm_grounded", "answer": "Les résultats montrent : 45 patients de genre féminin et 67 patients de genre masculin."}
+    assert natural_answer(state, {"outcome": "executed"}, {}) == "45 patients de genre féminin et 67 patients de genre masculin."
+
+
+def test_group_labels_for_encounters():
+    from backend.app.api.presentation import natural_answer
+
+    result = {"outcome": "executed", "columns": ["encounter_class", "n"], "rows": [["AMB", 10], ["EMER", 2]], "truncated": False}
+    chart = {"kind": "bar", "x_column": "encounter_class", "y_column": "n"}
+    assert natural_answer({}, result, {"chart": chart}) == "Ambulatoire : 10 ; Urgences : 2."
+
+
+def test_tabular_result_always_has_text():
+    from backend.app.api.presentation import natural_answer
+
+    result = {"outcome": "executed", "columns": ["gender", "n"], "rows": [["female", 45], ["male", 67]], "truncated": False}
+    assert natural_answer({}, result, {}) == "2 lignes correspondent aux critères de recherche."

@@ -19,7 +19,7 @@ async function request<T>(path: string, method = 'GET', body?: object): Promise<
       cache: 'no-store',
     });
   } catch {
-    throw new ApiError('Connexion à l’API impossible. Vérifiez que FastAPI est démarré.', 0);
+    throw new ApiError('Connexion au service impossible. Réessayez.', 0);
   }
   if (response.status === 204) return undefined as T;
   if (!response.ok) {
@@ -30,10 +30,10 @@ async function request<T>(path: string, method = 'GET', body?: object): Promise<
     } catch { /* do not expose HTML error pages or traces */ }
     throw new ApiError(detail || (response.status === 503
       ? 'Service temporairement indisponible.'
-      : `L’API a renvoyé une erreur (${response.status}).`), response.status);
+      : 'Une erreur est survenue. Réessayez.'), response.status);
   }
   try { return await response.json() as T; }
-  catch { throw new ApiError('Réponse de l’API illisible.', response.status); }
+  catch { throw new ApiError('Réponse indisponible. Réessayez.', response.status); }
 }
 
 export const api = {

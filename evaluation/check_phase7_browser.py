@@ -42,8 +42,8 @@ def run_browser():
         errors = []
         page.on("pageerror",lambda error: errors.append(str(error)))
         page.goto(URL)
-        expect(page.get_by_text("API connectée")).to_be_visible(timeout=15000)
-        expect(page.get_by_role("heading",name="Que souhaitez-vous analyser ?")).to_be_visible()
+        expect(page.get_by_text("Service disponible")).to_be_visible(timeout=15000)
+        expect(page.get_by_role("heading",name="Explorer les données de santé")).to_be_visible()
         screenshots = os.environ.get("CLIN_SMOKE_SCREENSHOTS")
         if screenshots:
             Path(screenshots).mkdir(parents=True,exist_ok=True)
@@ -53,26 +53,28 @@ def run_browser():
         box = page.get_by_role("textbox",name="Votre question clinique")
         expect(box).to_have_value("Comment se répartissent les patients par genre ?")
         page.get_by_role("button",name="Envoyer la question").click()
-        expect(page.get_by_role("heading",name="Répartition des patients par genre")).to_be_visible(timeout=20000)
+        expect(page.get_by_role("heading",name="Répartition des patients par genre administratif")).to_be_visible(timeout=20000)
         expect(page.locator(".plot-area .main-svg").first).to_be_visible(timeout=20000)
         assert "résultat SQL complet retourné" not in page.locator("body").inner_text()
         if screenshots:
             page.screenshot(path=str(Path(screenshots)/"analysis.png"))
-        page.locator("summary").filter(has_text="Données").click()
+        page.locator("summary").filter(has_text="Tableau des résultats").click()
         expect(page.get_by_role("cell",name="45",exact=True)).to_be_visible()
         expect(page.get_by_role("cell",name="67",exact=True)).to_be_visible()
         with page.expect_download() as downloaded:
-            page.get_by_role("button",name="CSV",exact=True).click()
+            page.get_by_role("button",name="Exporter CSV",exact=True).click()
         with tempfile.TemporaryDirectory() as tmp:
             target=Path(tmp)/"data.csv"
             downloaded.value.save_as(target)
             text=target.read_text(encoding="utf-8-sig")
             assert '"female";"45"' in text and '"male";"67"' in text
-        page.locator("summary").filter(has_text="Traçabilité").click()
-        expect(page.get_by_text("Requête SQL validée",exact=True)).to_be_visible()
-        assert "SELECT gender" in page.locator("pre").inner_text()
-        page.get_by_role("button",name="Nouvelle conversation").click()
-        expect(page.get_by_role("heading",name="Que souhaitez-vous analyser ?")).to_be_visible()
+        assert page.locator("pre").count() == 0
+        assert "Traçabilité" not in page.locator("body").inner_text()
+        assert "Appels LLM" not in page.locator("body").inner_text()
+        expect(page.get_by_role("cell", name="Féminin", exact=True)).to_be_visible()
+        expect(page.get_by_role("cell", name="Masculin", exact=True)).to_be_visible()
+        page.get_by_role("button",name="Nouvelle analyse").click()
+        expect(page.get_by_role("heading",name="Explorer les données de santé")).to_be_visible()
         assert page.locator(".chart-card").count()==0
 
         # Test an actual phase-6 statistical computation on known mock inputs.
@@ -82,23 +84,23 @@ def run_browser():
         expect(page.get_by_role("heading",name="Distribution des âges des patients")).to_be_visible()
         expect(page.locator(".plot-area .main-svg").first).to_be_visible(timeout=20000)
         assert "25,5" in page.locator(".statistics").inner_text()
-        page.get_by_role("button",name="Nouvelle conversation").click()
-        expect(page.get_by_role("heading",name="Que souhaitez-vous analyser ?")).to_be_visible()
+        page.get_by_role("button",name="Nouvelle analyse").click()
+        expect(page.get_by_role("heading",name="Explorer les données de santé")).to_be_visible()
 
         box.fill("supprimer")
         box.press("Enter")
-        expect(page.get_by_text("Demande non exécutée",exact=True)).to_be_visible()
+        expect(page.get_by_text("Cette opération est interdite.",exact=True)).to_be_visible()
         assert page.locator(".chart-card").count()==0
         assert page.locator("table").count()==0
 
         # Mobile layout and functional menu; no horizontal document overflow.
         mobile=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
         mobile.goto(URL)
-        expect(mobile.get_by_text("API connectée")).to_be_visible()
+        expect(mobile.get_by_text("Service disponible")).to_be_visible()
         assert mobile.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         if screenshots: mobile.screenshot(path=str(Path(screenshots)/"mobile.png"))
         mobile.get_by_role("button",name="Ouvrir le menu").click()
-        expect(mobile.get_by_role("button",name="Nouvelle conversation")).to_be_visible()
+        expect(mobile.get_by_role("button",name="Nouvelle analyse")).to_be_visible()
         mobile.get_by_role("button",name="Fermer le menu",exact=True).last.click()
         assert not errors, errors
         browser.close()
@@ -116,7 +118,7 @@ def main():
     try:
         wait_server(proc)
         run_browser()
-        print("PHASE 7 BROWSER SMOKE: PASS — desktop, charts, CSV, trace, reset, statistics, refusal, mobile")
+        print("PHASE 7 BROWSER SMOKE: PASS — desktop, charts, CSV, no trace, reset, statistics, refusal, mobile")
     finally:
         proc.terminate()
         try: proc.wait(timeout=10)

@@ -3,7 +3,7 @@ import html
 import json
 import math
 import re
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -12,6 +12,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from sqlglot import exp
 from backend.app.config import ROOT
+from backend.app.llm.temporal_context import parse_utc_period, display_utc_period
 from backend.app.analytics.quality import (
     AnalyticsError, MAX_CATEGORIES, column, numeric, is_identifier, measurement_unit, projection,
 )
@@ -31,10 +32,17 @@ def _axis(name,unit):
 
 def _time_like(name, series):
     tokens = name.lower().replace("-","_").split("_")
-    if set(tokens)&{"year","month","date","period","annee","année","mois","jour","day"}:
+    if set(tokens)&{"year","quarter","month","week","date","datetime","period","annee","année","mois","jour","day","time","hour"}:
         return True
     values = series.dropna()
-    return not values.empty and all(isinstance(v,str) and re.fullmatch(r"\d{4}-\d{2}(?:-\d{2})?",v) for v in values)
+    if values.empty:
+        return False
+    try:
+        for v in values:
+            parse_utc_period(v)
+        return True
+    except (ValueError, TypeError):
+        return False
 
 
 def _labels(series):
@@ -47,22 +55,19 @@ def _labels(series):
 
 
 def _ordered_line(series):
-    # Numeric (e.g. years) or ISO dates/months, never an arbitrary category order.
+    # Try ISO periods before numeric conversion (pandas datetimes can become ns).
+    try:
+        parsed=[parse_utc_period(v) for v in series]
+        return pd.Series(parsed,index=series.index,dtype=object)
+    except (ValueError,TypeError):
+        pass
     try:
         n=numeric(series)
         if not n.isna().any():
             return n
     except AnalyticsError:
         pass
-    try:
-        parsed=[]
-        for v in series:
-            if not isinstance(v,str) or not re.fullmatch(r"\d{4}-\d{2}(?:-\d{2})?",v):
-                raise ValueError
-            parsed.append(date.fromisoformat(v+"-01" if len(v)==7 else v))
-        return pd.Series(parsed,index=series.index)
-    except (ValueError,TypeError):
-        raise AnalyticsError("Courbe temporelle : abscisses numériques ou dates ISO requises.") from None
+    raise AnalyticsError("Courbe temporelle : abscisses numériques ou dates ISO requises.")
 
 
 def _chart(fig,kind,x,y,unit_x,unit_y,n,scope):
@@ -98,7 +103,13 @@ def choose_chart(frame,tree,spec,stat_axes,stat_frame):
                 x,y=frame.columns
             if len(frame)<2:
                 return None
-            kind="line" if _time_like(x,column(frame,x)) else "bar"
+            x_expr = projection(tree,x)
+            if isinstance(x_expr, exp.Extract):
+                kind = "line" if x_expr.this.name.upper() == "YEAR" else "bar"
+            elif isinstance(x_expr, exp.TimestampTrunc):
+                kind = "line"
+            else:
+                kind="line" if _time_like(x,column(frame,x)) else "bar"
     if kind in ("histogram","scatter","box"):
         # Raw charts must use exactly the values and quality checks of validated statistics.
         if not stat_axes or (kind,x,y)!=(stat_axes["kind"],stat_axes["x"],stat_axes["y"]):
@@ -155,7 +166,8 @@ def choose_chart(frame,tree,spec,stat_axes,stat_frame):
         if ordered.duplicated().any():
             raise AnalyticsError("Périodes dupliquées après normalisation.")
         idx=ordered.sort_values().index
-        plotx=[v.isoformat() if isinstance(v,date) else float(v) for v in ordered.loc[idx]]
+        plotx=[display_utc_period(v) if isinstance(v,datetime) else v.isoformat()
+               if isinstance(v,date) else float(v) for v in ordered.loc[idx]]
         fig=go.Figure(go.Scatter(x=plotx,y=ys.loc[idx].tolist(),mode="lines+markers",
                                  line={"color":PALETTE}))
     return _chart(fig,kind,x,y,ux,uy,len(xs),scope)

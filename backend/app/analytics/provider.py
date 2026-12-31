@@ -25,9 +25,13 @@ For any non-none method, provide actual selected value_column and grain_column;
 do not fabricate IDs or columns merely to satisfy the schema.
 For a categorical comparison or grouped SQL time series use chart.kind=bar
 or line with the actual x/y aliases (or auto for an unambiguous grouped two-
-column result). Date extraction, casts and date_trunc are not allowed by the
-existing SQL validator: for a small, explicitly bounded time range use CASE
-bins with explicit date boundaries and GROUP BY the bin alias, or abstain.
+column result). For a chronological series use an allowed DATE_TRUNC bucket
+(year, quarter, month, week, day or hour) or EXTRACT(YEAR FROM date_column)
+for annual counts, with an explicit period/year alias and chart.kind=line.
+Group and order by the bucket. Use a bar chart for non-chronological parts
+such as weekday or month-of-year. No casts or other date functions.
+Do not connect unrelated periods, invent zero-count buckets, or silently limit
+the time range for a requested full-history trend.
 Don't add GROUP BY only for the sake of a chart. A requested
 top-N may use LIMIT, bar, and the exact group/count aliases. Do not use pie.
 For raw descriptive statistics use describe; for descriptive comparison

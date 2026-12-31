@@ -1,3 +1,9 @@
+# Tester la connexion au LLM : 
+#clé API fonctionne.
+#Le modèle est accessible.
+#SDK communique avec Gemini.
+#Le modèle peut produire une réponse structurée.
+
 from backend.app.llm.provider import get_provider
 def main():
     provider = get_provider()

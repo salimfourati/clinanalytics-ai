@@ -1,8 +1,8 @@
-psycopg[binary]>=3.1,<4
-python-dotenv>=1,<2
-SQLAlchemy>=2.0,<2.1
-pydantic>=2.8,<3
-google-genai>=1.30,<3
-httpx>=0.27,<1
-sqlglot>=26,<31
-pytest>=8,<10
+psycopg[binary]>=3.1,<4 #Communication avec PostgreSQL
+python-dotenv>=1,<2     #Variables d'environnement
+SQLAlchemy>=2.0,<2.1    #Gestion des connexions et introspection SQL
+pydantic>=2.8,<3        #Validation des structures de données
+google-genai>=1.30,<3   #SDK de communication avec Gemini
+httpx>=0.27,<1          #Client HTTP pour Ollama
+sqlglot>=26,<31         #Parsing et validation des requêtes SQL
+pytest>=8,<10           #Tests automatisés

@@ -14,9 +14,51 @@ ALLOWED_NODES = frozenset({
     'EQ', 'NEQ', 'GT', 'GTE', 'LT', 'LTE', 'Is', 'In', 'Between', 'Like', 'ILike',
     'Add', 'Sub', 'Mul', 'Div', 'Mod', 'Neg',
     'Count', 'Avg', 'Sum', 'Min', 'Max', 'Round', 'Coalesce', 'Case', 'If',
+    'Extract', 'TimestampTrunc', 'Var',
 })
 SELECT_ARGS = {'expressions', 'from', 'from_', 'joins', 'where', 'group',
                'having', 'order', 'limit', 'distinct'}
+
+# Exact temporal columns in the six clinical tables of schema.sql.
+TEMPORAL_COLUMNS = {
+    "patients": {"birth_date", "deceased_at"},
+    "encounters": {"start_at", "end_at"},
+    "conditions": {"onset_at", "abatement_at", "recorded_at"},
+    "observations": {"observed_at", "issued_at"},
+}
+TRUNC_UNITS = {"YEAR", "QUARTER", "MONTH", "WEEK", "DAY", "HOUR"}
+EXTRACT_UNITS = TRUNC_UNITS | {"DOW", "ISODOW"}
+
+
+def _calendar_unit(node):
+    if isinstance(node, exp.Var) or (isinstance(node, exp.Literal) and node.is_string):
+        return node.name.upper()
+    return ""
+
+
+def _check_temporal(node, tables):
+    """Only direct vetted date/time columns and constant calendar units."""
+    if isinstance(node, exp.Extract):
+        unit, column = node.this, node.expression
+        keys, allowed = {"this", "expression"}, EXTRACT_UNITS
+    else:
+        unit, column = node.args.get("unit"), node.this
+        keys, allowed = {"this", "unit"}, TRUNC_UNITS
+    if any(v for k, v in node.args.items() if k not in keys):
+        raise UnsafeSQL("Unsupported temporal function option")
+    part = _calendar_unit(unit)
+    if part not in allowed or not isinstance(column, exp.Column):
+        raise UnsafeSQL("Only supported calendar units and direct date/time columns are allowed")
+    candidates = [
+        t for t in tables
+        if (not column.table or t.alias_or_name.lower() == column.table.lower())
+        and column.name.lower() in TEMPORAL_COLUMNS.get(t.name.lower(), set())
+    ]
+    if len(candidates) != 1:
+        raise UnsafeSQL("Temporal function requires a real, unambiguous clinical date/time column")
+    if column.name.lower() == "birth_date" and part == "HOUR":
+        raise UnsafeSQL("Hour is not meaningful for a birth date")
+
 
 def validate_sql(query: str, max_rows: int = MAX_ROWS) -> str:
     if not isinstance(query, str) or not query.strip() or len(query) > MAX_SQL_LENGTH:
@@ -50,6 +92,15 @@ def validate_sql(query: str, max_rows: int = MAX_ROWS) -> str:
             if any(value for key, value in node.args.items()
                    if key not in {'this', 'db', 'catalog', 'alias'}):
                 raise UnsafeSQL('Unsupported table option')
+        if isinstance(node, (exp.Extract, exp.TimestampTrunc)):
+            _check_temporal(node, tables)
+        if isinstance(node, exp.Var):
+            parent = node.parent
+            if not (
+                (isinstance(parent, exp.Extract) and parent.this is node)
+                or (isinstance(parent, exp.TimestampTrunc) and parent.args.get("unit") is node)
+            ):
+                raise UnsafeSQL("Bare SQL variable is forbidden")
         if isinstance(node, exp.Star) and not isinstance(node.parent, exp.Count):
             raise UnsafeSQL('Wildcard projection is forbidden')
         if isinstance(node, exp.Join):

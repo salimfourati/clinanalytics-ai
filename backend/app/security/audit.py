@@ -9,9 +9,9 @@ from pathlib import Path
 from backend.app.config import ROOT
 
 DEFAULT_PATH = ROOT / "data" / "processed" / "audit" / "agent.jsonl"
-STEPS = {"contextualize", "retrieve", "text_to_sql", "analyze_data", "respond", "synthesize", "remember"}
+STEPS = {"contextualize", "retrieve", "text_to_sql", "analyze_data", "respond", "synthesize", "remember", "reuse_result"}
 OUTCOMES = {"executed", "not_executed", "rejected", "model_error", "retrieval_error",
-            "database_error", "pipeline_error", "workflow_error"}
+            "database_error", "pipeline_error", "workflow_error", "reformulated"}
 
 
 def _fingerprint(sql):
@@ -28,10 +28,11 @@ def _fingerprint(sql):
 
 def make_record(state, request_id, thread_id, elapsed):
     result = state.get("result", {})
-    outcome = result.get("outcome")
+    reused = state.get("text_only") and result.get("outcome") == "executed"
+    outcome = "reformulated" if reused else result.get("outcome")
     status = result.get("status")
-    usage = result.get("usage") or {}
-    analysis = state.get("analytics") or {}
+    usage = {} if reused else result.get("usage") or {}
+    analysis = {} if reused else state.get("analytics") or {}
     analytics_status = analysis.get("status")
     method = (analysis.get("statistics") or {}).get("method")
     kind = (analysis.get("chart") or {}).get("kind")

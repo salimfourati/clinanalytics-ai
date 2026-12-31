@@ -4,7 +4,7 @@
 
 ## Objectif
 
-Construire une baseline sans RAG, ni LangGraph, ni interface Web. Une question en français ou en anglais est transformée en un plan structuré. Le SQL est contrôlé, exécuté avec un compte en lecture seule et les résultats sont affichés localement. Aucune valeur clinique n'est envoyée au modèle par le programme, en dehors de ce que l'utilisateur saisirait lui-même dans sa question. Ce projet reste limité aux données synthétiques.
+Une question en français ou en anglais est transformée en un plan structuré. Le SQL est contrôlé, exécuté avec un compte en lecture seule et les résultats sont affichés localement. Aucune valeur clinique n'est envoyée au modèle par le programme, en dehors de ce que l'utilisateur saisirait lui-même dans sa question. Ce projet reste limité aux données synthétiques.
 
 ```mermaid
 flowchart TD
