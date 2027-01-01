@@ -4,25 +4,24 @@
 
 ClinAnalytics AI est un projet personnel d'analyse conversationnelle de données de santé synthétiques. Il permet d'interroger une base clinique en langage naturel et d'obtenir des réponses chiffrées, des analyses statistiques et des visualisations interactives à partir de requêtes SQL contrôlées.
 
-**État du projet au 31 décembre 2026**
+**Version 1.0.0 — 31 décembre 2026**
 
-Les phases 1 à 7 sont opérationnelles. L'interface conversationnelle a été affinée pour l'exploration des données de santé et les tests de régression locaux ont réussi. La phase 8 porte sur l'évaluation comparative et la livraison finale.
+Les huit phases sont terminées. Le prototype est opérationnel en local et les deux évaluations finales sont complètes.
 
 ## Fonctionnalités
 
-| Disponible | En développement |
-|---|---|
-| Import de Bundles FHIR R4 vers PostgreSQL | Évaluation comparative finale |
-| Validation et contrôle qualité des données | |
-| Génération et exécution contrôlée de SQL en langage naturel | |
-| Évaluation fonctionnelle du Text-to-SQL | |
-| Couche sémantique RAG | |
-| Agent LangGraph et mémoire conversationnelle | |
-| Sécurité SQL, résilience Gemini et journalisation locale | |
-| Statistiques descriptives, corrélations et visualisations interactives | |
-| API REST FastAPI, interface React adaptée à l'exploration clinique et sessions conversationnelles | |
-| Synthèse encadrée des résultats agrégés avec repli déterministe | |
-| Tableau paginé et export CSV | |
+- Import de Bundles FHIR R4 vers PostgreSQL.
+- Validation et contrôle qualité des données.
+- Génération et exécution contrôlée de SQL en langage naturel.
+- Évaluation fonctionnelle du Text-to-SQL.
+- Couche sémantique RAG.
+- Agent LangGraph et mémoire conversationnelle.
+- Sécurité SQL, résilience Gemini et journalisation locale.
+- Statistiques descriptives, corrélations et visualisations interactives.
+- API REST FastAPI, interface React adaptée à l'exploration clinique et sessions conversationnelles.
+- Synthèse encadrée des résultats agrégés avec repli déterministe.
+- Tableau paginé et export CSV.
+- Benchmark comparatif et évaluation fonctionnelle de l’agent complet.
 
 Le projet ne traite que des données synthétiques et n'a pas vocation à fournir des diagnostics, des recommandations thérapeutiques ou un service clinique en production. Il ne constitue pas un serveur FHIR.
 
@@ -67,8 +66,8 @@ flowchart TD
         CHART --> RESP
         ANA -- Non --> RESP
         RESP -- Résultat agrégé éligible --> FACT[Faits calculés et réponse de secours]
-        FACT --> SYN[Gemini : gabarit avec marqueurs]
-        SYN --> CHECK{Gabarit valide ?}
+        FACT --> SYN[Gemini : synthèse avec marqueurs]
+        SYN --> CHECK{Marqueurs valides et revue si nécessaire ?}
         CHECK -- Oui --> OUT[Insertion des faits exacts]
         CHECK -- Non ou erreur --> OUT2[Réponse déterministe]
         OUT --> H[Mémorisation du tour utile]
@@ -94,7 +93,7 @@ Le RAG exploite les connaissances du schéma et les définitions métier, sans v
 - **Données** — FHIR R4, Python 3.12, PostgreSQL 16, psycopg 3, Docker Compose.
 - **IA et requêtes** — Gemini (`gemini-3.1-flash-lite`), `google-genai`, Pydantic, SQLAlchemy Core, SQLGlot.
 - **RAG** — pgvector, Sentence Transformers, `intfloat/multilingual-e5-small`, PyYAML.
-- **Tests** — Pytest, tests frontend Node.js, jeux d'évaluation de 20 cas (Text-to-SQL) et 30 cas (comparaison Baseline/RAG).
+- **Tests** — Pytest, tests frontend Node.js, jeux d'évaluation de 20 cas (Text-to-SQL), 30 questions appariées (Baseline/RAG) et 11 scénarios agentiques (12 tours).
 - **Orchestration** — LangGraph, `InMemorySaver` pour la mémoire conversationnelle.
 - **Sécurité et traçabilité** — permissions PostgreSQL, validation structurelle SQLGlot, retry borné Gemini et journal JSONL avec rotation.
 - **Analyse statistique et visualisation** — Pandas, NumPy, SciPy et Plotly.
@@ -142,13 +141,7 @@ Le modèle génère un `QueryPlan` structuré. Les questions non répondables d�
 - Stockage et recherche vectorielle avec pgvector.
 - Enrichissement contextuel du pipeline Text-to-SQL.
 
-| Métrique | Résultat préliminaire |
-|---|---:|
-| Tests backend (cumulés) | 49/49 |
-| Retrieval Hit@5 | 100 % |
-| Retrieval Recall@5 | 100 % |
-
-**Statut** — implémentation terminée et validée fonctionnellement. L'évaluation comparative complète, prévue sur 30 questions, reste à finaliser en raison des erreurs intermittentes de l'API Gemini. Les résultats de recherche sémantique sont préliminaires.
+**Validation fonctionnelle** — 49/49 tests backend cumulés à la fin de cette phase. L'évaluation finale de la récupération sémantique et de l'apport du RAG figure en phase 8.
 
 ### Agent LangGraph et mémoire conversationnelle — Phase 4
 
@@ -177,7 +170,7 @@ Le modèle génère un `QueryPlan` structuré. Les questions non répondables d�
 | Requête autorisée | Exécutée |
 | Journalisation | Opérationnelle |
 
-**Limites** — ces contrôles ne garantissent ni la validité sémantique de toutes les requêtes ni la sécurité d'un système clinique en production. L'évaluation historique des phases 2 et 3 n'a pas été recalculée après les changements de politique SQL et de retry.
+**Limites** — ces contrôles ne garantissent ni la validité sémantique de toutes les requêtes ni la sécurité d'un système clinique en production. Les résultats historiques de la phase 2 restent distincts de l'évaluation finale réalisée en phase 8 sur une configuration actualisée.
 
 ### Statistiques et visualisations — Phase 6
 
@@ -196,7 +189,7 @@ Le mode analytique étend le plan généré par Gemini avec `AnalyticsQueryPlan`
 | Tests analytiques ajoutés | 36 |
 | Types de graphiques pris en charge | 5 |
 
-**Limites** — les analyses sur des résultats tronqués sont bloquées ; les statistiques individuelles nécessitent une granularité unique et des unités homogènes. Les corrélations ne constituent ni des tests d'hypothèse ni des conclusions cliniques. La sélection automatique des visualisations et la qualité sémantique des requêtes restent à évaluer de manière systématique sur des questions réelles du jeu synthétique.
+**Limites** — les analyses sur des résultats tronqués sont bloquées ; les statistiques individuelles nécessitent une granularité unique et des unités homogènes. Les corrélations ne constituent ni des tests d'hypothèse ni des conclusions cliniques. La sélection des visualisations et l'exactitude des requêtes sont évaluées sur des scénarios ciblés en phase 8.
 
 ### API, interface conversationnelle et synthèse — Phase 7
 
@@ -205,7 +198,7 @@ Le mode analytique étend le plan généré par Gemini avec `AnalyticsQueryPlan`
 - Présentation des résultats adaptée au vocabulaire clinique et formulation directe des réponses.
 - Journalisation côté backend et métadonnées techniques accessibles via l'API, sans affichage de la trace dans l'interface.
 - Sessions isolées en mémoire, expiration et limites de concurrence et de nombre de tours.
-- Synthèse encadrée des faits agrégés préparés localement, formulés par Gemini au moyen de marqueurs puis insérés après validation du gabarit. Une réponse déterministe est conservée en cas d'échec.
+- Synthèse des faits agrégés préparés localement, avec validation des marqueurs et revue par Gemini si la formulation est plus libre. Une réponse déterministe est conservée en cas d'échec.
 - Une réponse invalide au niveau du plan analytique bénéficie d'une tentative de correction supplémentaire au maximum ; la validation Pydantic et les protections SQL restent obligatoires.
 
 | Contrôle | Résultat |
@@ -217,7 +210,45 @@ Le mode analytique étend le plan généré par Gemini avec `AnalyticsQueryPlan`
 | Frontend après refonte ergonomique | 5/5 tests et compilation réussie |
 | Interface refondue | Fonctionnement local confirmé |
 
-**Limites** — synthèse uniquement pour les agrégats scalaires compatibles, certaines comparaisons simples (au plus six catégories) et les résumés statistiques validés. Les valeurs individuelles ne sont pas envoyées pour la synthèse ; les questions restent transmises au fournisseur LLM. Les gabarits sont volontairement contraints, et aucun chiffre supplémentaire n'est généré par Gemini. La synthèse peut nécessiter un appel LLM additionnel, avec latence et consommation de quota associées. Le projet reste un prototype local sur données synthétiques.
+**Limites** — synthèse uniquement pour les agrégats scalaires compatibles, certaines comparaisons simples (au plus six catégories) et les résumés statistiques validés. Les valeurs individuelles ne sont pas envoyées pour la synthèse ; les questions restent transmises au fournisseur LLM. Les valeurs chiffrées proviennent des calculs locaux ; les marqueurs sont contrôlés et la formulation plus libre peut être revue par Gemini. Ces contrôles ne garantissent pas l'absence de toute erreur sémantique. La synthèse et sa revue éventuelle ajoutent des appels LLM, avec latence et consommation de quota associées. Le projet reste un prototype local sur données synthétiques.
+
+### Benchmark comparatif et livraison — Phase 8
+
+Évaluation du 31 décembre 2026 avec `gemini-3.1-flash-lite` et une récupération RAG de cinq documents. Les deux rapports sont complets et partagent les mêmes empreintes de code, de schéma et de corpus de connaissances.
+
+**Comparaison Baseline/RAG** — 30 questions identiques par variante (20 répondables et 10 non répondables ou hors périmètre), soit 60 plans évalués.
+
+| Métrique | Sans RAG | Avec RAG |
+|---|---:|---:|
+| Exactitude globale | 15/30 (50 %) | **29/30 (96,67 %)** |
+| Exactitude des résultats SQL | 5/20 (25 %) | **19/20 (95 %)** |
+| Abstentions correctes | 10/10 | 10/10 |
+| Latence médiane | 0,932 s | 1,136 s |
+| Latence P95 | 2,014 s | 2,490 s |
+| Tokens d'entrée moyens du plan SQL | 2 111,27 | 2 868,77 |
+
+Gain de **46,67 points de pourcentage** sur ce corpus, avec 14 questions supplémentaires correctement traitées. Hit@5 de 28/30 (93,33 %) et Recall@5 moyen de 88,33 %. Le seul échec RAG concerne le comptage des organisations distinctes ayant au moins une hospitalisation. Aucun blocage fournisseur sur les 60 plans.
+
+**Agent conversationnel complet** — 11 scénarios, 12 tours.
+
+| Métrique | Résultat |
+|---|---:|
+| Exactitude fonctionnelle globale | 12/12 (100 %) |
+| Scénarios complets réussis | 11/11 |
+| Exactitude des résultats SQL | 8/8 |
+| Abstentions correctes | 4/4 |
+| Graphiques conformes, y compris leur absence | 12/12 |
+| Statistique attendue | 1/1 |
+| Question de suivi | 1/1 |
+| Présence des faits calculés dans le texte | 8/8 |
+| Cohérence de la réponse API et écriture de l'audit | 12/12 |
+| Latence médiane / P95 | 2,457 s / 7,550 s |
+
+Les huit tentatives de synthèse du benchmark ont utilisé la réponse déterministe de secours. Un essai manuel distinct a confirmé la génération directe par Gemini (`llm_grounded`), avec une formulation perfectible. Une interruption HTTP 429 a nécessité une reprise de l'évaluation agentique. Aucune requête n'a été exécutée pour les cas non répondables.
+
+Ces résultats concernent un corpus de développement limité et ne démontrent ni généralisation à d'autres données, ni validation clinique. Le score fonctionnel de l'agent ne mesure pas à lui seul la qualité de la rédaction libre.
+
+Voir le [protocole et les résultats détaillés](docs/phase8_evaluation.md).
 
 ## Installation locale
 
@@ -390,6 +421,17 @@ cd ..
 
 Le frontend compilé peut aussi être servi par FastAPI sur le seul port 8000 (sans Vite). Voir le [guide de la Phase 7](docs/phase7_api_ui.md) pour les détails, le diagnostic et la validation.
 
+### 10. Reproduire l'évaluation finale
+
+Depuis la racine du dépôt, après configuration du backend et de l'index RAG.
+
+```powershell
+python -m evaluation.run_phase8 compare --report phase8_compare_reproduction.json --batch-size 5 --delay 5
+python -m evaluation.run_phase8 agent --report phase8_agent_reproduction.json --batch-size 5 --delay 5
+```
+
+Relancer chaque commande si nécessaire jusqu'à `complete = true`. Les résultats du 31 décembre sont déjà complets ; cette étape est facultative.
+
 Pour arrêter PostgreSQL sans effacer les données.
 
 ```powershell
@@ -423,12 +465,12 @@ clinanalytics-ai/
 |---|---|
 | 1. FHIR Data Engineering | ETL et documentation validés |
 | 2. Text-to-SQL | Baseline évaluée |
-| 3. RAG et couche sémantique | Fonctionnel ; évaluation comparative complète à finaliser |
+| 3. RAG et couche sémantique | Validée ; apport du RAG mesuré en phase 8 |
 | 4. Agent LangGraph | Validée ; mémoire conversationnelle opérationnelle |
 | 5. Sécurité, fiabilité et traçabilité renforcées | Validée ; 96 tests et 21 contrôles des permissions réussis |
 | 6. Statistiques et visualisations | Validée fonctionnellement ; 132 tests cumulés réussis |
 | 7. API FastAPI et interface React | Validée ; synthèse encadrée, refonte ergonomique et tests de régression réussis |
-| 8. Benchmark comparatif et livraison | À faire |
+| 8. Benchmark comparatif et livraison | Terminée ; 60 plans et 12 tours évalués |
 
 ## Documentation
 
@@ -441,9 +483,11 @@ clinanalytics-ai/
 - [Sécurité, fiabilité et traçabilité](docs/phase5_security.md)
 - [Statistiques et visualisations](docs/phase6_analytics.md)
 - [API FastAPI, interface et synthèse](docs/phase7_api_ui.md)
+- [Évaluation finale et livraison](docs/phase8_evaluation.md)
 
 ## Sécurité et limites
 
 L'import local utilise un compte administrateur, **distinct** du rôle `clinanalytics_reader` réservé à l'analyse. Le pipeline, y compris l'agent LangGraph, applique une validation SQL renforcée, des transactions en lecture seule et des limites d'exécution. La CLI et le backend web vérifient les permissions au démarrage et journalisent les métadonnées des analyses sans enregistrer les prompts ni les résultats SQL dans le journal d'audit. Les tracebacks détaillés sont réservés au diagnostic local et ne doivent pas être exposés au navigateur ni publiés. Le journal local n'est ni chiffré ni inviolable. Les fichiers de visualisation peuvent contenir des valeurs individuelles synthétiques et restent locaux. Les secrets, données brutes, graphiques générés et résultats locaux ne doivent pas être publiés.
 
 Le modèle relationnel est un sous-ensemble de FHIR adapté à ce projet. Les résultats sont obtenus sur des données synthétiques et ne sont pas validés pour un usage clinique.
+
